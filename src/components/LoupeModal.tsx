@@ -1,0 +1,403 @@
+import { useEffect, useState } from 'react';
+import {
+  X,
+  ChevronLeft,
+  ChevronRight,
+  Check,
+  RotateCw,
+  ZoomIn,
+  ZoomOut,
+  ImageOff,
+  PanelRightClose,
+  PanelRightOpen,
+} from 'lucide-react';
+import type { HistogramData, PhotoItem, PhotoStatus } from '../types';
+import {
+  formatBytes,
+  formatCameraLabel,
+  formatDateTime,
+  formatExposureSummary,
+  getEffectiveTimestamp,
+  getSharpnessLabel,
+} from '../utils/format';
+import { getLocaleTag, useLanguage } from '../i18n';
+
+interface LoupeModalProps {
+  photo: PhotoItem;
+  index: number;
+  total: number;
+  matchingDuplicates: PhotoItem[];
+  onClose: () => void;
+  onPrev: () => void;
+  onNext: () => void;
+  onSelectPhoto: (id: string) => void;
+  onSetStatus: (id: string, status: PhotoStatus) => void;
+  onRotate: (id: string) => void;
+}
+
+function HistogramChart({ data, ariaLabel }: { data: HistogramData; ariaLabel: string }) {
+  const buildPath = (bins: number[]) => {
+    const w = 100;
+    const h = 44;
+    const step = w / Math.max(1, bins.length - 1);
+    const pts = bins.map((v, i) => `${(i * step).toFixed(2)},${(h - v * (h - 2)).toFixed(2)}`);
+    return `M 0,${h} L ${pts.join(' L ')} L ${w},${h} Z`;
+  };
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-zinc-800 bg-[#0b0c0e] p-2">
+      <svg
+        viewBox="0 0 100 44"
+        preserveAspectRatio="none"
+        className="h-16 w-full"
+        aria-label={ariaLabel}
+      >
+        <path d={buildPath(data.r)} fill="rgba(239,68,68,0.32)" />
+        <path d={buildPath(data.g)} fill="rgba(34,197,94,0.30)" />
+        <path d={buildPath(data.b)} fill="rgba(59,130,246,0.34)" />
+        <path
+          d={buildPath(data.l)}
+          fill="rgba(244,244,245,0.20)"
+          stroke="rgba(244,244,245,0.55)"
+          strokeWidth="0.6"
+        />
+      </svg>
+    </div>
+  );
+}
+
+export function LoupeModal({
+  photo,
+  index,
+  total,
+  matchingDuplicates,
+  onClose,
+  onPrev,
+  onNext,
+  onSelectPhoto,
+  onSetStatus,
+  onRotate,
+}: LoupeModalProps) {
+  const { lang, t } = useLanguage();
+  const locale = getLocaleTag(lang);
+  const [zoomed, setZoomed] = useState(false);
+  const [showInfo, setShowInfo] = useState(true);
+
+  useEffect(() => {
+    setZoomed(false);
+  }, [photo.id]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowLeft') onPrev();
+      else if (e.key === 'ArrowRight') onNext();
+      else if (e.key.toLowerCase() === 'k') {
+        onSetStatus(photo.id, photo.status === 'keep' ? 'unreviewed' : 'keep');
+      } else if (e.key.toLowerCase() === 'x') {
+        onSetStatus(photo.id, photo.status === 'reject' ? 'unreviewed' : 'reject');
+      } else if (e.key.toLowerCase() === 'u') {
+        onSetStatus(photo.id, 'unreviewed');
+      } else if (e.key.toLowerCase() === 'r' && photo.supported) {
+        onRotate(photo.id);
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        setZoomed((z) => !z);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, onPrev, onNext, onSetStatus, onRotate, photo.id, photo.status, photo.supported]);
+
+  const camera = formatCameraLabel(photo);
+  const exposure = formatExposureSummary(photo);
+  const fullSrc = photo.previewUrl || photo.thumbnailUrl;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t.loupe.dialogLabel(photo.name)}
+      className="fixed inset-0 z-50 flex flex-col bg-[#0b0c0e] text-zinc-100"
+    >
+      {/* Top bar */}
+      <div className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-zinc-800 px-4">
+        <div className="flex min-w-0 items-baseline gap-3">
+          <p className="truncate text-sm font-medium text-zinc-100" title={photo.relativePath}>
+            {photo.name}
+          </p>
+          <span className="shrink-0 font-mono text-xs text-zinc-400 tabular-nums">
+            {index + 1} / {total}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {photo.supported && (
+            <>
+              <button
+                type="button"
+                onClick={() => onRotate(photo.id)}
+                title={t.loupe.rotateTitle}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800 hover:text-white cursor-pointer"
+                aria-label={t.loupe.rotateAria}
+              >
+                <RotateCw className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomed((z) => !z)}
+                title={t.loupe.zoomTitle}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800 hover:text-white cursor-pointer"
+                aria-label={zoomed ? t.loupe.zoomOut : t.loupe.zoomIn}
+              >
+                {zoomed ? (
+                  <ZoomOut className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <ZoomIn className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowInfo((v) => !v)}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800 hover:text-white cursor-pointer"
+            aria-label={showInfo ? t.loupe.hideInspector : t.loupe.showInspector}
+          >
+            {showInfo ? (
+              <PanelRightClose className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800 hover:text-white cursor-pointer"
+            aria-label={t.loupe.closeAria}
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      {/* Body */}
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        {/* Image canvas */}
+        <div className="relative flex min-h-0 flex-1 flex-col bg-[#08090b]">
+          <div
+            className={`flex min-h-0 flex-1 items-center justify-center ${
+              zoomed ? 'overflow-auto p-6' : 'overflow-hidden p-4 md:p-8'
+            }`}
+          >
+            {photo.supported && fullSrc && !photo.decodeError ? (
+              <img
+                src={fullSrc}
+                alt={photo.name}
+                referrerPolicy="no-referrer"
+                onClick={() => setZoomed((z) => !z)}
+                className={`transition-transform duration-150 ${
+                  zoomed
+                    ? 'max-w-none cursor-zoom-out'
+                    : 'max-h-full max-w-full object-contain cursor-zoom-in'
+                }`}
+                style={
+                  photo.rotation ? { transform: `rotate(${photo.rotation}deg)` } : undefined
+                }
+              />
+            ) : (
+              <div className="flex flex-col items-center gap-3 text-center text-zinc-400">
+                <ImageOff className="h-10 w-10 opacity-60" aria-hidden="true" />
+                <p className="text-sm font-medium text-zinc-200">
+                  {photo.decodeError ? t.loupe.decodeError : t.loupe.previewUnsupported}
+                </p>
+                <p className="max-w-xs text-xs text-zinc-500">{t.loupe.unsupportedHint}</p>
+              </div>
+            )}
+          </div>
+
+          {/* Prev/Next controls */}
+          {total > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={onPrev}
+                aria-label={t.loupe.prevAria}
+                className="absolute top-1/2 left-3 -translate-y-1/2 rounded-full bg-black/60 p-2 text-zinc-200 transition-colors hover:bg-black/90 hover:text-white cursor-pointer"
+              >
+                <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={onNext}
+                aria-label={t.loupe.nextAria}
+                className="absolute top-1/2 right-3 -translate-y-1/2 rounded-full bg-black/60 p-2 text-zinc-200 transition-colors hover:bg-black/90 hover:text-white cursor-pointer"
+              >
+                <ChevronRight className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </>
+          )}
+
+          {/* Bottom decision bar */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-zinc-800/80 bg-[#0d0f12] px-4 py-2.5">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onSetStatus(photo.id, photo.status === 'keep' ? 'unreviewed' : 'keep')}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  photo.status === 'keep'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-zinc-800 text-zinc-200 hover:bg-emerald-600 hover:text-white'
+                }`}
+              >
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                {t.loupe.keepBtn}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onSetStatus(photo.id, photo.status === 'reject' ? 'unreviewed' : 'reject')
+                }
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  photo.status === 'reject'
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-zinc-800 text-zinc-200 hover:bg-rose-600 hover:text-white'
+                }`}
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                {t.loupe.rejectBtn}
+              </button>
+              {photo.status !== 'unreviewed' && (
+                <button
+                  type="button"
+                  onClick={() => onSetStatus(photo.id, 'unreviewed')}
+                  className="px-2.5 py-1.5 text-xs text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                >
+                  {t.loupe.clearBtn}
+                </button>
+              )}
+            </div>
+
+            <p className="hidden text-xs text-zinc-500 sm:block">{t.loupe.shortcutsHint}</p>
+          </div>
+        </div>
+
+        {/* Right metadata drawer */}
+        {showInfo && (
+          <aside className="flex w-full shrink-0 flex-col gap-5 overflow-y-auto border-t border-zinc-800 bg-[#121418] p-5 md:w-[300px] md:border-t-0 md:border-l">
+            {photo.histogram && (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs font-medium text-zinc-400">{t.loupe.histogram}</p>
+                <HistogramChart data={photo.histogram} ariaLabel={t.loupe.histogramAria} />
+                <div className="flex items-center justify-between font-mono text-[11px] text-zinc-500 tabular-nums">
+                  <span>{t.loupe.blackClip(photo.shadowClip ?? 0)}</span>
+                  <span>{t.loupe.whiteClip(photo.highlightClip ?? 0)}</span>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2 border-t border-zinc-800/80 pt-4">
+              <p className="text-xs font-medium text-zinc-400">{t.loupe.fileSection}</p>
+              <dl className="grid grid-cols-[90px_1fr] gap-y-1.5 text-xs">
+                <dt className="text-zinc-500">{t.loupe.path}</dt>
+                <dd className="truncate text-zinc-200" title={photo.relativePath}>
+                  {photo.relativePath}
+                </dd>
+                <dt className="text-zinc-500">{t.loupe.size}</dt>
+                <dd className="font-mono text-zinc-200 tabular-nums">{formatBytes(photo.size)}</dd>
+                <dt className="text-zinc-500">{t.loupe.dimensions}</dt>
+                <dd className="font-mono text-zinc-200 tabular-nums">
+                  {photo.width && photo.height
+                    ? `${photo.width} × ${photo.height} (${photo.megapixels?.toFixed(1)} MP)`
+                    : '—'}
+                </dd>
+                <dt className="text-zinc-500">{t.loupe.captured}</dt>
+                <dd className="font-mono text-zinc-200 tabular-nums">
+                  {formatDateTime(getEffectiveTimestamp(photo), locale)}
+                </dd>
+                {photo.rotation !== 0 && (
+                  <>
+                    <dt className="text-zinc-500">{t.loupe.rotation}</dt>
+                    <dd className="font-mono text-zinc-200 tabular-nums">{photo.rotation}°</dd>
+                  </>
+                )}
+              </dl>
+            </div>
+
+            {(camera || exposure || photo.exif?.lens) && (
+              <div className="flex flex-col gap-2 border-t border-zinc-800/80 pt-4">
+                <p className="text-xs font-medium text-zinc-400">{t.loupe.cameraSection}</p>
+                {camera && <p className="text-xs font-medium text-zinc-200">{camera}</p>}
+                {photo.exif?.lens && <p className="text-xs text-zinc-400">{photo.exif.lens}</p>}
+                {exposure && (
+                  <p className="font-mono text-xs text-zinc-300 tabular-nums">{exposure}</p>
+                )}
+                {photo.exif?.latitude !== undefined && photo.exif?.longitude !== undefined && (
+                  <p className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                    GPS {photo.exif.latitude.toFixed(4)}, {photo.exif.longitude.toFixed(4)}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {photo.sharpness !== undefined && (
+              <div className="flex flex-col gap-2 border-t border-zinc-800/80 pt-4">
+                <p className="text-xs font-medium text-zinc-400">{t.loupe.qualitySection}</p>
+                <dl className="grid grid-cols-[90px_1fr] gap-y-1.5 text-xs">
+                  <dt className="text-zinc-500">{t.loupe.sharpness}</dt>
+                  <dd className="font-mono text-zinc-200 tabular-nums">
+                    {photo.sharpness} / 100 · {getSharpnessLabel(photo.sharpness, t.sharpness)}
+                  </dd>
+                  <dt className="text-zinc-500">{t.loupe.brightness}</dt>
+                  <dd className="font-mono text-zinc-200 tabular-nums">{photo.brightness} / 255</dd>
+                </dl>
+              </div>
+            )}
+
+            {photo.palette && photo.palette.length > 0 && (
+              <div className="flex flex-col gap-2 border-t border-zinc-800/80 pt-4">
+                <p className="text-xs font-medium text-zinc-400">{t.loupe.paletteSection}</p>
+                <div className="grid grid-cols-4 gap-2">
+                  {photo.palette.map((hex) => (
+                    <div key={hex} className="flex flex-col gap-1">
+                      <div
+                        className="h-7 rounded border border-zinc-700/70"
+                        style={{ backgroundColor: hex }}
+                        title={hex}
+                      />
+                      <span className="font-mono text-[10px] text-zinc-400">{hex}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {matchingDuplicates.length > 0 && (
+              <div className="flex flex-col gap-2 border-t border-zinc-800/80 pt-4">
+                <p className="text-xs font-medium text-zinc-400">
+                  {t.loupe.matchingCopies(matchingDuplicates.length)}
+                </p>
+                <div className="flex flex-col gap-1.5">
+                  {matchingDuplicates.slice(0, 6).map((dup) => (
+                    <button
+                      key={dup.id}
+                      type="button"
+                      onClick={() => onSelectPhoto(dup.id)}
+                      className="flex flex-col rounded-lg border border-zinc-800 bg-[#0d0f12] px-2.5 py-2 text-left hover:border-zinc-600 cursor-pointer"
+                    >
+                      <span className="truncate text-xs text-zinc-200">{dup.name}</span>
+                      <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                        {dup.folder} · {formatBytes(dup.size)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}

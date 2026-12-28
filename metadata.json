@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "Lighttable",
+  "description": "Local-first photo folder inspector for checking new photos, detecting duplicates and blurry shots, viewing EXIF metadata, and safely batch renaming, resizing, and exporting copies.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
