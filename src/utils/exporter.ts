@@ -1,7 +1,24 @@
 import JSZip from 'jszip';
-import type { ExportConfig, PhotoItem } from '../types';
-import { buildCsvReport, buildOutputFilename } from './format';
+import type {
+  AutonomousBucket,
+  AutonomousOptions,
+  AutonomousSaveResult,
+  ClassificationEntry,
+  ExportConfig,
+  PhotoItem,
+  SocialPhotoRecommendation,
+} from '../types';
+import type { Language } from '../i18n';
+import {
+  buildCsvReport,
+  buildOutputFilename,
+  formatYearMonth,
+  getEffectiveTimestamp,
+} from './format';
 import { ensureWritePermission } from './folderAccess';
+import { formatReasonText, getBucketFolderName } from './classifier';
+import { enhancePhotoBlob, hasAnyEnhancement } from './enhance';
+import { selectBestPicks } from './quality';
 
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -221,16 +238,6 @@ export async function savePhotosToSubfolder(
   return { saved: photos.length, subfolder: `${subfolderName}/${batchFolderName}` };
 }
 
-import type {
-  AutonomousBucket,
-  AutonomousOptions,
-  AutonomousSaveResult,
-  ClassificationEntry,
-} from '../types';
-import type { Language } from '../i18n';
-import { formatYearMonth, getEffectiveTimestamp } from './format';
-import { formatReasonText, getBucketFolderName } from './classifier';
-
 interface AutonomousOutputPlanItem {
   photo: PhotoItem;
   entry: ClassificationEntry;
@@ -238,6 +245,8 @@ interface AutonomousOutputPlanItem {
   relativeOutputPath: string;
   outputFileName: string;
   reasonText: string;
+  shouldEnhance: boolean;
+  isBestPickCopy: boolean;
 }
 
 function buildTimestampFolderName(lang: Language): string {
@@ -259,18 +268,36 @@ function buildAutonomousPlan(
 ): {
   plan: AutonomousOutputPlanItem[];
   counts: Record<AutonomousBucket, number>;
+  bestPicksCount: number;
+  enhancedCount: number;
 } {
   const usedPaths = new Set<string>();
   const counts: Record<AutonomousBucket, number> = {
     keep: 0,
+    fair: 0,
     duplicate: 0,
     similar: 0,
+    closed_eyes: 0,
+    exposure: 0,
+    screenshots: 0,
+    small: 0,
     blurry: 0,
     unsupported: 0,
   };
 
+  const enhanceEnabled = hasAnyEnhancement(options.enhance);
+  const enhanceAll = enhanceEnabled && options.enhance?.scope === 'all_supported';
+  const bestPicksList = options.bestPicks?.enabled
+    ? selectBestPicks(photos, entries, options.bestPicks.topPercent, {
+        diversify: options.bestPicks.diversify ?? true,
+      })
+    : [];
+  const bestPickIds = new Set(bestPicksList.map((p) => p.id));
+
   const unknownMonth = lang === 'cs' ? 'Nezname_datum' : 'Unknown_date';
+  const bestFolder = lang === 'cs' ? 'Nejlepsi_vyber' : 'Best_picks';
   const plan: AutonomousOutputPlanItem[] = [];
+  let enhancedCount = 0;
 
   for (const photo of photos) {
     const entry = entries.get(photo.id) ?? {
@@ -295,6 +322,12 @@ function buildAutonomousPlan(
     const parts = uniquePath.split('/');
     const outputFileName = parts[parts.length - 1];
 
+    const canEnhance =
+      enhanceEnabled && photo.supported && !photo.decodeError && photo.file.type !== 'image/svg+xml';
+    const shouldEnhance =
+      canEnhance && (enhanceAll || entry.bucket === 'keep' || bestPickIds.has(photo.id));
+    if (shouldEnhance) enhancedCount += 1;
+
     counts[entry.bucket] += 1;
     plan.push({
       photo,
@@ -303,10 +336,49 @@ function buildAutonomousPlan(
       relativeOutputPath: uniquePath,
       outputFileName,
       reasonText: formatReasonText(entry.reason, lang),
+      shouldEnhance,
+      isBestPickCopy: false,
     });
   }
 
-  return { plan, counts };
+  // Optional curated Best_picks / Nejlepsi_vyber copies (originals in Ponechane remain intact)
+  if (bestPicksList.length > 0) {
+    for (const photo of bestPicksList) {
+      const entry = entries.get(photo.id) ?? {
+        photoId: photo.id,
+        suggestedBucket: 'keep' as AutonomousBucket,
+        bucket: 'keep' as AutonomousBucket,
+        overridden: false,
+        reason: { code: 'keep_unique' as const },
+        suggestedReason: { code: 'keep_unique' as const },
+      };
+      const desiredPath = `${bestFolder}/${photo.name}`;
+      const uniquePath = makeUniqueName(desiredPath, usedPaths);
+      const parts = uniquePath.split('/');
+      const outputFileName = parts[parts.length - 1];
+      const canEnhance =
+        enhanceEnabled &&
+        photo.supported &&
+        !photo.decodeError &&
+        photo.file.type !== 'image/svg+xml';
+
+      plan.push({
+        photo,
+        entry,
+        bucketFolder: bestFolder,
+        relativeOutputPath: uniquePath,
+        outputFileName,
+        reasonText:
+          lang === 'cs'
+            ? `Nejlepší výběr (skóre kvality ${photo.qualityScore ?? '—'}/100)`
+            : `Best pick (quality score ${photo.qualityScore ?? '—'}/100)`,
+        shouldEnhance: canEnhance,
+        isBestPickCopy: true,
+      });
+    }
+  }
+
+  return { plan, counts, bestPicksCount: bestPicksList.length, enhancedCount };
 }
 
 function buildAuditCsv(plan: AutonomousOutputPlanItem[], lang: Language): string {
@@ -318,6 +390,11 @@ function buildAuditCsv(plan: AutonomousOutputPlanItem[], lang: Language): string
           'nova_cesta',
           'duvod_zarazeni',
           'upraveno_uzivatelem',
+          'vylepseno',
+          'skore_kvality',
+          'obliceje',
+          'zavrene_oci',
+          'usmev_procenta',
           'velikost_bajty',
           'rozmery',
           'ostrost',
@@ -329,6 +406,11 @@ function buildAuditCsv(plan: AutonomousOutputPlanItem[], lang: Language): string
           'output_path',
           'reason',
           'user_override',
+          'enhanced',
+          'quality_score',
+          'faces',
+          'closed_eyes',
+          'smile_score',
           'size_bytes',
           'dimensions',
           'sharpness',
@@ -346,6 +428,19 @@ function buildAuditCsv(plan: AutonomousOutputPlanItem[], lang: Language): string
     item.relativeOutputPath,
     item.reasonText,
     item.entry.overridden ? (lang === 'cs' ? 'ano' : 'yes') : lang === 'cs' ? 'ne' : 'no',
+    item.shouldEnhance ? (lang === 'cs' ? 'ano' : 'yes') : lang === 'cs' ? 'ne' : 'no',
+    item.photo.qualityScore ?? '',
+    item.photo.face?.faceCount ?? '',
+    item.photo.face
+      ? item.photo.face.eyesClosed
+        ? lang === 'cs'
+          ? 'ano'
+          : 'yes'
+        : lang === 'cs'
+          ? 'ne'
+          : 'no'
+      : '',
+    item.photo.face && item.photo.face.faceCount > 0 ? item.photo.face.smileScore : '',
     item.photo.size,
     item.photo.width && item.photo.height ? `${item.photo.width}x${item.photo.height}` : '',
     item.photo.sharpness ?? '',
@@ -360,6 +455,8 @@ function buildAuditJson(
   outputFolderName: string,
   plan: AutonomousOutputPlanItem[],
   counts: Record<AutonomousBucket, number>,
+  bestPicksCount: number,
+  enhancedCount: number,
   lang: Language
 ): string {
   const payload = {
@@ -369,13 +466,21 @@ function buildAuditJson(
     outputFolder: outputFolderName,
     language: lang,
     counts,
+    bestPicksCount,
+    enhancedCount,
     files: plan.map((item) => ({
       originalPath: item.photo.relativePath,
       outputPath: item.relativeOutputPath,
-      bucket: item.entry.bucket,
+      bucket: item.isBestPickCopy ? 'best_picks' : item.entry.bucket,
       bucketFolder: item.bucketFolder,
       suggestedBucket: item.entry.suggestedBucket,
       userOverride: item.entry.overridden,
+      enhanced: item.shouldEnhance,
+      qualityScore: item.photo.qualityScore ?? null,
+      faceCount: item.photo.face?.faceCount ?? null,
+      eyesClosed: item.photo.face?.eyesClosed ?? null,
+      smileScore: item.photo.face && item.photo.face.faceCount > 0 ? item.photo.face.smileScore : null,
+      faceSharpness: item.photo.face?.faceSharpness ?? null,
       reason: item.reasonText,
       sizeBytes: item.photo.size,
       width: item.photo.width ?? null,
@@ -387,6 +492,84 @@ function buildAuditJson(
   return JSON.stringify(payload, null, 2);
 }
 
+function csvEscapeField(value: string): string {
+  const safe = value.replace(/\r?\n/g, ' ').replace(/"/g, '""');
+  return `"${safe}"`;
+}
+
+export function buildAiCaptionsCsv(
+  photos: PhotoItem[],
+  socialAiRecs: Record<string, SocialPhotoRecommendation>,
+  lang: Language
+): string {
+  const header =
+    lang === 'cs'
+      ? ['Soubor', 'Cesta', 'Skore_site', 'Platformy', 'Orez', 'Titulek', 'Popisek']
+      : ['File', 'Path', 'Social_Score', 'Platforms', 'Crop', 'Headline', 'Caption'];
+  const rows: string[] = [header.join(';')];
+  for (const photo of photos) {
+    const rec = socialAiRecs[photo.id];
+    if (!rec) continue;
+    rows.push(
+      [
+        csvEscapeField(photo.name),
+        csvEscapeField(photo.relativePath),
+        String(rec.socialScore),
+        csvEscapeField(rec.bestPlatforms.join(', ')),
+        csvEscapeField(rec.recommendedCrop),
+        csvEscapeField(rec.headline),
+        csvEscapeField(rec.captionIdea),
+      ].join(';')
+    );
+  }
+  return `\uFEFF${rows.join('\n')}`;
+}
+
+export function buildAiCaptionsText(
+  photos: PhotoItem[],
+  socialAiRecs: Record<string, SocialPhotoRecommendation>,
+  lang: Language
+): string {
+  const blocks: string[] = [];
+  for (const photo of photos) {
+    const rec = socialAiRecs[photo.id];
+    if (!rec) continue;
+    if (lang === 'cs') {
+      blocks.push(
+        [
+          `${photo.name} (${photo.relativePath})`,
+          `Hodnocení sítí: ${rec.socialScore}/100 | Doporučené sítě: ${rec.bestPlatforms.join(', ')} | Ořez: ${rec.recommendedCrop}`,
+          `Titulek: ${rec.headline}`,
+          `Popisek: ${rec.captionIdea}`,
+        ].join('\n')
+      );
+    } else {
+      blocks.push(
+        [
+          `${photo.name} (${photo.relativePath})`,
+          `Social score: ${rec.socialScore}/100 | Platforms: ${rec.bestPlatforms.join(', ')} | Crop: ${rec.recommendedCrop}`,
+          `Headline: ${rec.headline}`,
+          `Caption: ${rec.captionIdea}`,
+        ].join('\n')
+      );
+    }
+  }
+  return blocks.join('\n\n---\n\n');
+}
+
+export function downloadAiCaptionsText(
+  photos: PhotoItem[],
+  socialAiRecs: Record<string, SocialPhotoRecommendation>,
+  lang: Language
+): number {
+  const count = photos.filter((p) => Boolean(socialAiRecs[p.id])).length;
+  if (count === 0) return 0;
+  const content = buildAiCaptionsText(photos, socialAiRecs, lang);
+  const blob = new Blob([`\uFEFF${content}`], { type: 'text/plain;charset=utf-8' });
+  triggerDownload(blob, lang === 'cs' ? 'AI_popisky.txt' : 'AI_captions.txt');
+  return count;
+}
+
 export async function writeAutonomousOutputToFolder(
   targetRootHandle: FileSystemDirectoryHandle,
   sourceName: string,
@@ -394,7 +577,8 @@ export async function writeAutonomousOutputToFolder(
   entries: Map<string, ClassificationEntry>,
   options: AutonomousOptions,
   lang: Language,
-  onProgress: (done: number, total: number, currentName: string) => void
+  onProgress: (done: number, total: number, currentName: string) => void,
+  socialAiRecs?: Record<string, SocialPhotoRecommendation>
 ): Promise<AutonomousSaveResult> {
   const ok = await ensureWritePermission(targetRootHandle);
   if (!ok) {
@@ -407,7 +591,23 @@ export async function writeAutonomousOutputToFolder(
 
   const outFolderName = buildTimestampFolderName(lang);
   const outDir = await targetRootHandle.getDirectoryHandle(outFolderName, { create: true });
-  const { plan, counts } = buildAutonomousPlan(photos, entries, options, lang);
+  const { plan, counts, bestPicksCount, enhancedCount } = buildAutonomousPlan(
+    photos,
+    entries,
+    options,
+    lang
+  );
+
+  // Cache enhanced blob per photo id so best-pick copies don't re-run canvas processing twice
+  const enhancedCache = new Map<string, Blob>();
+  const getOutputBlob = async (item: AutonomousOutputPlanItem): Promise<Blob> => {
+    if (!item.shouldEnhance || !options.enhance) return item.photo.file;
+    const cached = enhancedCache.get(item.photo.id);
+    if (cached) return cached;
+    const blob = await enhancePhotoBlob(item.photo, options.enhance);
+    enhancedCache.set(item.photo.id, blob);
+    return blob;
+  };
 
   const dirCache = new Map<string, FileSystemDirectoryHandle>();
   const getOrCreateDir = async (parts: string[]): Promise<FileSystemDirectoryHandle> => {
@@ -433,7 +633,7 @@ export async function writeAutonomousOutputToFolder(
     const dirHandle = await getOrCreateDir(parts);
     const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
     const writable = await fileHandle.createWritable();
-    await writable.write(item.photo.file);
+    await writable.write(await getOutputBlob(item));
     await writable.close();
   }
 
@@ -448,8 +648,27 @@ export async function writeAutonomousOutputToFolder(
   if (options.includeJsonLog) {
     const jsonHandle = await outDir.getFileHandle(`${logBase}.json`, { create: true });
     const writable = await jsonHandle.createWritable();
-    await writable.write(buildAuditJson(sourceName, outFolderName, plan, counts, lang));
+    await writable.write(
+      buildAuditJson(sourceName, outFolderName, plan, counts, bestPicksCount, enhancedCount, lang)
+    );
     await writable.close();
+  }
+
+  const hasSavedCaptions =
+    options.includeAiCaptions &&
+    socialAiRecs &&
+    photos.some((p) => Boolean(socialAiRecs[p.id]));
+  if (hasSavedCaptions && socialAiRecs) {
+    const captionBase = lang === 'cs' ? 'AI_popisky' : 'AI_captions';
+    const csvCapHandle = await outDir.getFileHandle(`${captionBase}.csv`, { create: true });
+    const csvCapWritable = await csvCapHandle.createWritable();
+    await csvCapWritable.write(buildAiCaptionsCsv(photos, socialAiRecs, lang));
+    await csvCapWritable.close();
+
+    const txtCapHandle = await outDir.getFileHandle(`${captionBase}.txt`, { create: true });
+    const txtCapWritable = await txtCapHandle.createWritable();
+    await txtCapWritable.write(`\uFEFF${buildAiCaptionsText(photos, socialAiRecs, lang)}`);
+    await txtCapWritable.close();
   }
 
   onProgress(plan.length, plan.length, lang === 'cs' ? 'Hotovo' : 'Complete');
@@ -457,6 +676,8 @@ export async function writeAutonomousOutputToFolder(
     folderName: `${targetRootHandle.name}/${outFolderName}`,
     totalSaved: plan.length,
     counts,
+    bestPicksCount,
+    enhancedCount,
     usedZip: false,
   };
 }
@@ -467,17 +688,33 @@ export async function exportAutonomousOutputAsZip(
   entries: Map<string, ClassificationEntry>,
   options: AutonomousOptions,
   lang: Language,
-  onProgress: (done: number, total: number, currentName: string) => void
+  onProgress: (done: number, total: number, currentName: string) => void,
+  socialAiRecs?: Record<string, SocialPhotoRecommendation>
 ): Promise<AutonomousSaveResult> {
   const outFolderName = buildTimestampFolderName(lang);
-  const { plan, counts } = buildAutonomousPlan(photos, entries, options, lang);
+  const { plan, counts, bestPicksCount, enhancedCount } = buildAutonomousPlan(
+    photos,
+    entries,
+    options,
+    lang
+  );
   const zip = new JSZip();
   const rootZip = zip.folder(outFolderName) ?? zip;
+
+  const enhancedCache = new Map<string, Blob>();
+  const getOutputBlob = async (item: AutonomousOutputPlanItem): Promise<Blob> => {
+    if (!item.shouldEnhance || !options.enhance) return item.photo.file;
+    const cached = enhancedCache.get(item.photo.id);
+    if (cached) return cached;
+    const blob = await enhancePhotoBlob(item.photo, options.enhance);
+    enhancedCache.set(item.photo.id, blob);
+    return blob;
+  };
 
   for (let i = 0; i < plan.length; i += 1) {
     const item = plan[i];
     onProgress(i, plan.length, item.photo.name);
-    rootZip.file(item.relativeOutputPath, item.photo.file);
+    rootZip.file(item.relativeOutputPath, await getOutputBlob(item));
   }
 
   const logBase = lang === 'cs' ? 'protokol_zmen' : 'change_log';
@@ -485,7 +722,19 @@ export async function exportAutonomousOutputAsZip(
     rootZip.file(`${logBase}.csv`, buildAuditCsv(plan, lang));
   }
   if (options.includeJsonLog) {
-    rootZip.file(`${logBase}.json`, buildAuditJson(sourceName, outFolderName, plan, counts, lang));
+    rootZip.file(
+      `${logBase}.json`,
+      buildAuditJson(sourceName, outFolderName, plan, counts, bestPicksCount, enhancedCount, lang)
+    );
+  }
+  const hasSavedCaptions =
+    options.includeAiCaptions &&
+    socialAiRecs &&
+    photos.some((p) => Boolean(socialAiRecs[p.id]));
+  if (hasSavedCaptions && socialAiRecs) {
+    const captionBase = lang === 'cs' ? 'AI_popisky' : 'AI_captions';
+    rootZip.file(`${captionBase}.csv`, buildAiCaptionsCsv(photos, socialAiRecs, lang));
+    rootZip.file(`${captionBase}.txt`, `\uFEFF${buildAiCaptionsText(photos, socialAiRecs, lang)}`);
   }
 
   onProgress(
@@ -500,6 +749,8 @@ export async function exportAutonomousOutputAsZip(
     folderName: `${outFolderName}.zip`,
     totalSaved: plan.length,
     counts,
+    bestPicksCount,
+    enhancedCount,
     usedZip: true,
   };
 }

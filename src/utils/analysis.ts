@@ -1,5 +1,6 @@
 import exifr from 'exifr';
 import type { DuplicateGroup, HistogramData, PhotoExif, PhotoItem } from '../types';
+import { computeQualityScore } from './quality';
 
 async function computeSha256(file: File): Promise<string> {
   const buffer = await file.arrayBuffer();
@@ -118,6 +119,11 @@ function computeMetricsAndPalette(canvas: HTMLCanvasElement): {
   brightness: number;
   shadowClip: number;
   highlightClip: number;
+  meanSaturation: number;
+  nearWhiteRatio: number;
+  edgeDensity: number;
+  contrastSpread: number;
+  centerSharpnessRatio: number;
   histogram: HistogramData;
   palette: string[];
 } {
@@ -137,6 +143,11 @@ function computeMetricsAndPalette(canvas: HTMLCanvasElement): {
       brightness: 128,
       shadowClip: 0,
       highlightClip: 0,
+      meanSaturation: 0,
+      nearWhiteRatio: 0,
+      edgeDensity: 0,
+      contrastSpread: 200,
+      centerSharpnessRatio: 1,
       histogram: emptyHist,
       palette: [],
     };
@@ -152,8 +163,10 @@ function computeMetricsAndPalette(canvas: HTMLCanvasElement): {
   const histL = new Array<number>(32).fill(0);
 
   let sumLum = 0;
+  let sumSat = 0;
   let shadows = 0;
   let highlights = 0;
+  let nearWhite = 0;
 
   // Coarse 3D color buckets for fast dominant swatch extraction
   const buckets = new Map<string, { r: number; g: number; b: number; count: number }>();
@@ -166,8 +179,14 @@ function computeMetricsAndPalette(canvas: HTMLCanvasElement): {
     gray[p] = lum;
     sumLum += lum;
 
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
+    sumSat += sat;
+
     if (lum < 8) shadows += 1;
     if (lum > 247) highlights += 1;
+    if (lum > 222 && sat < 0.18) nearWhite += 1;
 
     histR[Math.min(31, r >> 3)] += 1;
     histG[Math.min(31, g >> 3)] += 1;
@@ -188,29 +207,75 @@ function computeMetricsAndPalette(canvas: HTMLCanvasElement): {
     }
   }
 
-  // Laplacian variance for focus/blur estimation
+  // Laplacian variance for focus/blur estimation + strong edge density for documents/UI
+  // + center/rule-of-thirds sharpness ratio (detects sharp subject with blurred bokeh background)
   let lapSum = 0;
   let lapSqSum = 0;
   let lapCount = 0;
+  let strongEdges = 0;
+  let centerEnergy = 0;
+  let centerCount = 0;
+  let borderEnergy = 0;
+  let borderCount = 0;
+  const cx0 = Math.floor(w * 0.22);
+  const cx1 = Math.ceil(w * 0.78);
+  const cy0 = Math.floor(h * 0.2);
+  const cy1 = Math.ceil(h * 0.8);
+
   for (let y = 1; y < h - 1; y += 1) {
     const row = y * w;
+    const inCenterY = y >= cy0 && y <= cy1;
     for (let x = 1; x < w - 1; x += 1) {
       const idx = row + x;
       const lap =
         gray[idx - w] + gray[idx + w] + gray[idx - 1] + gray[idx + 1] - 4 * gray[idx];
+      const absLap = Math.abs(lap);
       lapSum += lap;
       lapSqSum += lap * lap;
       lapCount += 1;
+      if (absLap > 55) strongEdges += 1;
+      if (inCenterY && x >= cx0 && x <= cx1) {
+        centerEnergy += absLap;
+        centerCount += 1;
+      } else {
+        borderEnergy += absLap;
+        borderCount += 1;
+      }
     }
   }
 
   const meanLap = lapCount > 0 ? lapSum / lapCount : 0;
   const variance = lapCount > 0 ? lapSqSum / lapCount - meanLap * meanLap : 0;
+  const meanCenter = centerCount > 0 ? centerEnergy / centerCount : 1;
+  const meanBorder = borderCount > 0 ? borderEnergy / borderCount : 1;
+  const centerSharpnessRatio = Number(
+    Math.max(0.2, Math.min(3.5, meanCenter / Math.max(1, meanBorder))).toFixed(2)
+  );
   // Compress typical JPEG Laplacian variance range (~20–1400) smoothly into 0–100
   const normalizedSharpness = Math.max(
     0,
-    Math.min(100, Math.round((Math.log10(Math.max(1, variance)) - 1.2) / 2.0 * 100))
+    Math.min(100, Math.round(((Math.log10(Math.max(1, variance)) - 1.2) / 2.0) * 100))
   );
+
+  // Estimate contrast spread (p95 - p5 luminance using 32-bin histogram)
+  const p5Target = pixelCount * 0.05;
+  const p95Target = pixelCount * 0.95;
+  let cum = 0;
+  let p5Bin = 0;
+  let p95Bin = 31;
+  let foundP5 = false;
+  for (let bin = 0; bin < 32; bin += 1) {
+    cum += histL[bin];
+    if (!foundP5 && cum >= p5Target) {
+      p5Bin = bin;
+      foundP5 = true;
+    }
+    if (cum >= p95Target) {
+      p95Bin = bin;
+      break;
+    }
+  }
+  const contrastSpread = Math.round(((p95Bin - p5Bin) / 31) * 255);
 
   // Normalize histograms to 0–1
   const maxHist = Math.max(1, ...histR, ...histG, ...histB, ...histL);
@@ -244,6 +309,11 @@ function computeMetricsAndPalette(canvas: HTMLCanvasElement): {
     brightness: Math.round(sumLum / pixelCount),
     shadowClip: Number(((shadows / pixelCount) * 100).toFixed(1)),
     highlightClip: Number(((highlights / pixelCount) * 100).toFixed(1)),
+    meanSaturation: Math.round((sumSat / pixelCount) * 100),
+    nearWhiteRatio: Number(((nearWhite / pixelCount) * 100).toFixed(1)),
+    edgeDensity: Number(((strongEdges / Math.max(1, lapCount)) * 100).toFixed(1)),
+    contrastSpread,
+    centerSharpnessRatio,
     histogram,
     palette,
   };
@@ -335,6 +405,11 @@ export async function analyzePhoto(item: PhotoItem): Promise<Partial<PhotoItem>>
       brightness: undefined as number | undefined,
       shadowClip: undefined as number | undefined,
       highlightClip: undefined as number | undefined,
+      meanSaturation: undefined as number | undefined,
+      nearWhiteRatio: undefined as number | undefined,
+      edgeDensity: undefined as number | undefined,
+      contrastSpread: undefined as number | undefined,
+      centerSharpnessRatio: undefined as number | undefined,
       histogram: undefined as HistogramData | undefined,
       palette: [] as string[],
     };
@@ -360,13 +435,27 @@ export async function analyzePhoto(item: PhotoItem): Promise<Partial<PhotoItem>>
 
     decoded.close();
 
+    const megapixels = (width * height) / 1_000_000;
+    const quality = computeQualityScore({
+      supported: item.supported,
+      decodeError: undefined,
+      sharpness: metrics.sharpness,
+      brightness: metrics.brightness,
+      shadowClip: metrics.shadowClip,
+      highlightClip: metrics.highlightClip,
+      contrastSpread: metrics.contrastSpread,
+      megapixels,
+      meanSaturation: metrics.meanSaturation,
+      centerSharpnessRatio: metrics.centerSharpnessRatio,
+    });
+
     return {
       previewUrl,
       thumbnailUrl,
       width,
       height,
       aspectRatio: height > 0 ? width / height : 1,
-      megapixels: (width * height) / 1_000_000,
+      megapixels,
       sha256,
       dhash,
       exif,
@@ -374,6 +463,13 @@ export async function analyzePhoto(item: PhotoItem): Promise<Partial<PhotoItem>>
       brightness: metrics.brightness,
       shadowClip: metrics.shadowClip,
       highlightClip: metrics.highlightClip,
+      meanSaturation: metrics.meanSaturation,
+      nearWhiteRatio: metrics.nearWhiteRatio,
+      edgeDensity: metrics.edgeDensity,
+      contrastSpread: metrics.contrastSpread,
+      centerSharpnessRatio: metrics.centerSharpnessRatio,
+      qualityScore: quality?.score,
+      qualityBreakdown: quality?.breakdown,
       histogram: metrics.histogram,
       palette: metrics.palette,
       analyzed: true,
@@ -432,6 +528,8 @@ export function computeDuplicateGroups(
       photoIds: list.map((p) => p.id),
       totalSize,
       reclaimableSize: totalSize - keepSize,
+      minSimilarityPercent: 100,
+      maxSimilarityPercent: 100,
     });
   }
 
@@ -486,6 +584,18 @@ export function computeDuplicateGroups(
     if (list.length < 2) continue;
     const totalSize = list.reduce((acc, p) => acc + p.size, 0);
     const largest = Math.max(...list.map((p) => p.size));
+    let minDist = 64;
+    let maxDist = 0;
+    for (let i = 0; i < list.length; i += 1) {
+      for (let j = i + 1; j < list.length; j += 1) {
+        if (!list[i].dhash || !list[j].dhash) continue;
+        const d = hammingDistanceHex(list[i].dhash!, list[j].dhash!);
+        if (d < minDist) minDist = d;
+        if (d > maxDist) maxDist = d;
+      }
+    }
+    const maxSimilarityPercent = Math.round(((64 - minDist) / 64) * 100);
+    const minSimilarityPercent = Math.round(((64 - maxDist) / 64) * 100);
     list.forEach((p) => similarIds.add(p.id));
     similarGroups.push({
       id: `sim-${simIdx++}`,
@@ -493,11 +603,17 @@ export function computeDuplicateGroups(
       photoIds: list.map((p) => p.id),
       totalSize,
       reclaimableSize: totalSize - largest,
+      minSimilarityPercent,
+      maxSimilarityPercent,
     });
   }
 
   exactGroups.sort((a, b) => b.reclaimableSize - a.reclaimableSize);
-  similarGroups.sort((a, b) => b.photoIds.length - a.photoIds.length);
+  similarGroups.sort(
+    (a, b) =>
+      (b.maxSimilarityPercent ?? 0) - (a.maxSimilarityPercent ?? 0) ||
+      b.photoIds.length - a.photoIds.length
+  );
 
   return { exactGroups, similarGroups, exactIds, similarIds };
 }

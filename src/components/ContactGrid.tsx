@@ -62,7 +62,7 @@ export function ContactGrid({
         const selected = selectedIds.has(photo.id);
         const isExactDup = exactIds.has(photo.id);
         const isSimilar = similarIds.has(photo.id);
-        const isSoft = photo.sharpness !== undefined && photo.sharpness < 38;
+        const isSoft = photo.sharpness !== undefined && photo.sharpness < 50;
         const src = photo.thumbnailUrl || photo.previewUrl;
 
         const metaParts: string[] = [];

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   X,
   ChevronLeft,
@@ -10,8 +10,16 @@ import {
   ImageOff,
   PanelRightClose,
   PanelRightOpen,
+  Sparkles,
+  Copy,
 } from 'lucide-react';
-import type { HistogramData, PhotoItem, PhotoStatus } from '../types';
+import type {
+  EnhanceOptions,
+  HistogramData,
+  PhotoItem,
+  PhotoStatus,
+  SocialPhotoRecommendation,
+} from '../types';
 import {
   formatBytes,
   formatCameraLabel,
@@ -20,6 +28,8 @@ import {
   getEffectiveTimestamp,
   getSharpnessLabel,
 } from '../utils/format';
+import { hasAnyEnhancement, renderEnhancedPreviewUrl } from '../utils/enhance';
+import { requestSocialAiReview } from '../utils/socialAi';
 import { getLocaleTag, useLanguage } from '../i18n';
 
 interface LoupeModalProps {
@@ -27,12 +37,18 @@ interface LoupeModalProps {
   index: number;
   total: number;
   matchingDuplicates: PhotoItem[];
+  enhanceOptions: EnhanceOptions;
+  initialShowEnhanced?: boolean;
   onClose: () => void;
   onPrev: () => void;
   onNext: () => void;
   onSelectPhoto: (id: string) => void;
   onSetStatus: (id: string, status: PhotoStatus) => void;
   onRotate: (id: string) => void;
+  onUpdateEnhance?: (patch: Partial<EnhanceOptions>) => void;
+  savedSocialRec?: SocialPhotoRecommendation | null;
+  onSaveSocialRec?: (rec: SocialPhotoRecommendation) => void;
+  onNotify?: (msg: string) => void;
 }
 
 function HistogramChart({ data, ariaLabel }: { data: HistogramData; ariaLabel: string }) {
@@ -71,21 +87,110 @@ export function LoupeModal({
   index,
   total,
   matchingDuplicates,
+  enhanceOptions,
+  initialShowEnhanced = false,
   onClose,
   onPrev,
   onNext,
   onSelectPhoto,
   onSetStatus,
   onRotate,
+  onUpdateEnhance,
+  savedSocialRec = null,
+  onSaveSocialRec,
+  onNotify,
 }: LoupeModalProps) {
   const { lang, t } = useLanguage();
   const locale = getLocaleTag(lang);
   const [zoomed, setZoomed] = useState(false);
   const [showInfo, setShowInfo] = useState(true);
+  const canEnhance = photo.supported && !photo.decodeError && hasAnyEnhancement(enhanceOptions);
+  const [compareMode, setCompareMode] = useState<'before' | 'after' | 'stacked'>(
+    initialShowEnhanced && canEnhance ? 'stacked' : 'before'
+  );
+  const wantsEnhanced = compareMode === 'after' || compareMode === 'stacked';
+  const [enhancedUrl, setEnhancedUrl] = useState<string | null>(null);
+  const [renderingEnhanced, setRenderingEnhanced] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiTip, setAiTip] = useState<SocialPhotoRecommendation | null>(savedSocialRec);
+  const enhancedUrlRef = useRef<string | null>(null);
+  enhancedUrlRef.current = enhancedUrl;
+
+  useEffect(() => {
+    return () => {
+      if (enhancedUrlRef.current) {
+        URL.revokeObjectURL(enhancedUrlRef.current);
+        enhancedUrlRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setZoomed(false);
-  }, [photo.id]);
+    setAiTip(savedSocialRec ?? null);
+    setAiError(null);
+    setAiLoading(false);
+  }, [photo.id, savedSocialRec]);
+
+  const handleRunSingleAi = async () => {
+    if (aiLoading || !photo.supported || photo.decodeError) return;
+    setAiError(null);
+    setAiLoading(true);
+    try {
+      const res = await requestSocialAiReview([photo], lang);
+      const rec = res.recommendations[0] ?? null;
+      setAiTip(rec);
+      if (rec) {
+        onSaveSocialRec?.(rec);
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  // Compute live canvas-enhanced preview on demand when viewing After or Stacked
+  useEffect(() => {
+    if (!wantsEnhanced || !canEnhance) {
+      setEnhancedUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      setRenderingEnhanced(false);
+      return;
+    }
+
+    let cancelled = false;
+    setRenderingEnhanced(true);
+    void renderEnhancedPreviewUrl(photo, enhanceOptions, 1200)
+      .then((url) => {
+        if (cancelled) {
+          if (url) URL.revokeObjectURL(url);
+          return;
+        }
+        setEnhancedUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return url;
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setEnhancedUrl((prev) => {
+            if (prev) URL.revokeObjectURL(prev);
+            return null;
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setRenderingEnhanced(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [photo, wantsEnhanced, canEnhance, enhanceOptions]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -101,6 +206,10 @@ export function LoupeModal({
         onSetStatus(photo.id, 'unreviewed');
       } else if (e.key.toLowerCase() === 'r' && photo.supported) {
         onRotate(photo.id);
+      } else if (e.key.toLowerCase() === 'e' && canEnhance) {
+        setCompareMode((m) =>
+          m === 'before' ? 'after' : m === 'after' ? 'stacked' : 'before'
+        );
       } else if (e.key === ' ') {
         e.preventDefault();
         setZoomed((z) => !z);
@@ -108,11 +217,32 @@ export function LoupeModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, onPrev, onNext, onSetStatus, onRotate, photo.id, photo.status, photo.supported]);
+  }, [
+    onClose,
+    onPrev,
+    onNext,
+    onSetStatus,
+    onRotate,
+    photo.id,
+    photo.status,
+    photo.supported,
+    canEnhance,
+  ]);
 
   const camera = formatCameraLabel(photo);
   const exposure = formatExposureSummary(photo);
-  const fullSrc = photo.previewUrl || photo.thumbnailUrl;
+  const originalSrc = photo.previewUrl || photo.thumbnailUrl;
+  const fullSrc =
+    compareMode === 'after' && enhancedUrl ? enhancedUrl : originalSrc;
+  const activeEditLabels = enhanceOptions
+    ? [
+        enhanceOptions.autoLevels && t.autonomous.enhanceAutoLevels,
+        enhanceOptions.autoWhiteBalance && t.autonomous.enhanceAutoWb,
+        enhanceOptions.shadowLift && t.autonomous.enhanceShadowLift,
+        enhanceOptions.unsharpMask && t.autonomous.enhanceUnsharp,
+        enhanceOptions.vibrance && t.autonomous.enhanceVibrance,
+      ].filter((x): x is string => Boolean(x))
+    : [];
 
   return (
     <div
@@ -133,6 +263,49 @@ export function LoupeModal({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {canEnhance && (
+            <div
+              className="mr-1 inline-flex items-center rounded-lg border border-zinc-700 bg-zinc-900 p-0.5 text-[11px] font-medium"
+              role="group"
+              aria-label={t.loupe.beforeAfterHint}
+            >
+              <button
+                type="button"
+                onClick={() => setCompareMode('before')}
+                className={`rounded-md px-2.5 py-1 transition-colors cursor-pointer ${
+                  compareMode === 'before'
+                    ? 'bg-zinc-200 text-zinc-950'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                {t.loupe.beforeAfterBefore}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCompareMode('after')}
+                className={`rounded-md px-2.5 py-1 transition-colors cursor-pointer ${
+                  compareMode === 'after'
+                    ? 'bg-blue-500 text-white'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                {renderingEnhanced && compareMode === 'after'
+                  ? t.loupe.beforeAfterLoading
+                  : t.loupe.beforeAfterAfter}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCompareMode('stacked')}
+                className={`rounded-md px-2.5 py-1 transition-colors cursor-pointer ${
+                  compareMode === 'stacked'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                {t.loupe.beforeAfterStacked}
+              </button>
+            </div>
+          )}
           {photo.supported && (
             <>
               <button
@@ -187,25 +360,78 @@ export function LoupeModal({
         {/* Image canvas */}
         <div className="relative flex min-h-0 flex-1 flex-col bg-[#08090b]">
           <div
-            className={`flex min-h-0 flex-1 items-center justify-center ${
-              zoomed ? 'overflow-auto p-6' : 'overflow-hidden p-4 md:p-8'
+            className={`flex min-h-0 flex-1 ${
+              compareMode === 'stacked' && canEnhance && photo.supported && !photo.decodeError
+                ? 'flex-col items-center gap-4 overflow-y-auto p-4 md:p-6'
+                : `items-center justify-center ${
+                    zoomed ? 'overflow-auto p-6' : 'overflow-hidden p-4 md:p-8'
+                  }`
             }`}
           >
-            {photo.supported && fullSrc && !photo.decodeError ? (
-              <img
-                src={fullSrc}
-                alt={photo.name}
-                referrerPolicy="no-referrer"
-                onClick={() => setZoomed((z) => !z)}
-                className={`transition-transform duration-150 ${
-                  zoomed
-                    ? 'max-w-none cursor-zoom-out'
-                    : 'max-h-full max-w-full object-contain cursor-zoom-in'
-                }`}
-                style={
-                  photo.rotation ? { transform: `rotate(${photo.rotation}deg)` } : undefined
-                }
-              />
+            {photo.supported && originalSrc && !photo.decodeError ? (
+              compareMode === 'stacked' && canEnhance ? (
+                <div className="flex w-full max-w-4xl flex-col gap-4">
+                  <figure className="flex flex-col gap-1.5 overflow-hidden rounded-xl border border-zinc-800 bg-[#0d0f12] p-2.5">
+                    <figcaption className="flex items-center justify-between gap-2 px-1 text-[11px] font-medium text-zinc-300">
+                      <span>{t.loupe.beforeAfterOriginalLabel}</span>
+                    </figcaption>
+                    <div className="flex max-h-[42vh] items-center justify-center overflow-hidden rounded-lg bg-black/50">
+                      <img
+                        src={originalSrc}
+                        alt={`${photo.name} (${t.loupe.beforeAfterBefore})`}
+                        referrerPolicy="no-referrer"
+                        className="max-h-[42vh] w-auto max-w-full object-contain"
+                        style={
+                          photo.rotation ? { transform: `rotate(${photo.rotation}deg)` } : undefined
+                        }
+                      />
+                    </div>
+                  </figure>
+
+                  <figure className="flex flex-col gap-1.5 overflow-hidden rounded-xl border border-emerald-500/40 bg-[#0d0f12] p-2.5">
+                    <figcaption className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-medium text-emerald-300">
+                      <span>{t.loupe.beforeAfterEnhancedLabel}</span>
+                      {activeEditLabels.length > 0 && (
+                        <span className="font-normal text-zinc-400">
+                          {activeEditLabels.join(' · ')}
+                        </span>
+                      )}
+                    </figcaption>
+                    <div className="flex max-h-[42vh] min-h-[120px] items-center justify-center overflow-hidden rounded-lg bg-black/50">
+                      {renderingEnhanced || !enhancedUrl ? (
+                        <span className="text-xs text-zinc-400">{t.loupe.beforeAfterLoading}</span>
+                      ) : (
+                        <img
+                          src={enhancedUrl}
+                          alt={`${photo.name} (${t.loupe.beforeAfterAfter})`}
+                          referrerPolicy="no-referrer"
+                          className="max-h-[42vh] w-auto max-w-full object-contain"
+                          style={
+                            photo.rotation
+                              ? { transform: `rotate(${photo.rotation}deg)` }
+                              : undefined
+                          }
+                        />
+                      )}
+                    </div>
+                  </figure>
+                </div>
+              ) : (
+                <img
+                  src={fullSrc}
+                  alt={photo.name}
+                  referrerPolicy="no-referrer"
+                  onClick={() => setZoomed((z) => !z)}
+                  className={`transition-transform duration-150 ${
+                    zoomed
+                      ? 'max-w-none cursor-zoom-out'
+                      : 'max-h-full max-w-full object-contain cursor-zoom-in'
+                  }`}
+                  style={
+                    photo.rotation ? { transform: `rotate(${photo.rotation}deg)` } : undefined
+                  }
+                />
+              )
             ) : (
               <div className="flex flex-col items-center gap-3 text-center text-zinc-400">
                 <ImageOff className="h-10 w-10 opacity-60" aria-hidden="true" />
@@ -279,7 +505,10 @@ export function LoupeModal({
               )}
             </div>
 
-            <p className="hidden text-xs text-zinc-500 sm:block">{t.loupe.shortcutsHint}</p>
+            <p className="hidden text-xs text-zinc-500 sm:block">
+              {canEnhance ? `${t.loupe.beforeAfterHint} · ` : ''}
+              {t.loupe.shortcutsHint}
+            </p>
           </div>
         </div>
 
@@ -344,7 +573,15 @@ export function LoupeModal({
             {photo.sharpness !== undefined && (
               <div className="flex flex-col gap-2 border-t border-zinc-800/80 pt-4">
                 <p className="text-xs font-medium text-zinc-400">{t.loupe.qualitySection}</p>
-                <dl className="grid grid-cols-[90px_1fr] gap-y-1.5 text-xs">
+                <dl className="grid grid-cols-[96px_1fr] gap-y-1.5 text-xs">
+                  {photo.qualityScore !== undefined && (
+                    <>
+                      <dt className="text-zinc-500">{t.loupe.qualityScore}</dt>
+                      <dd className="font-mono font-medium text-emerald-400 tabular-nums">
+                        {photo.qualityScore} / 100
+                      </dd>
+                    </>
+                  )}
                   <dt className="text-zinc-500">{t.loupe.sharpness}</dt>
                   <dd className="font-mono text-zinc-200 tabular-nums">
                     {photo.sharpness} / 100 · {getSharpnessLabel(photo.sharpness, t.sharpness)}
@@ -352,6 +589,146 @@ export function LoupeModal({
                   <dt className="text-zinc-500">{t.loupe.brightness}</dt>
                   <dd className="font-mono text-zinc-200 tabular-nums">{photo.brightness} / 255</dd>
                 </dl>
+                {photo.qualityBreakdown && (
+                  <div className="mt-1 flex flex-col gap-1.5">
+                    {(
+                      [
+                        ['sharpness', photo.qualityBreakdown.sharpness],
+                        ['exposure', photo.qualityBreakdown.exposure],
+                        ['resolution', photo.qualityBreakdown.resolution],
+                        ['color', photo.qualityBreakdown.color],
+                        ['composition', photo.qualityBreakdown.composition],
+                      ] as const
+                    ).map(([key, val]) => (
+                      <div key={key} className="flex items-center gap-2 text-[11px]">
+                        <span className="w-20 shrink-0 text-zinc-500">
+                          {t.loupe.qualityBreakdownLabels[key]}
+                        </span>
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-800">
+                          <div
+                            className="h-full bg-blue-500/80"
+                            style={{ width: `${Math.max(0, Math.min(100, val))}%` }}
+                          />
+                        </div>
+                        <span className="w-7 text-right font-mono text-zinc-400 tabular-nums">
+                          {val}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {photo.face && photo.face.faceCount > 0 && (
+              <div className="flex flex-col gap-2 border-t border-zinc-800/80 pt-4">
+                <p className="text-xs font-medium text-zinc-400">{t.loupe.faceSection}</p>
+                <dl className="grid grid-cols-[100px_1fr] gap-y-1.5 text-xs">
+                  <dt className="text-zinc-500">{t.loupe.faceCountLabel}</dt>
+                  <dd className="font-mono text-zinc-200 tabular-nums">{photo.face.faceCount}</dd>
+                  <dt className="text-zinc-500">{t.loupe.eyesLabel}</dt>
+                  <dd
+                    className={`font-mono tabular-nums ${
+                      photo.face.eyesClosed ? 'text-pink-400' : 'text-emerald-400'
+                    }`}
+                  >
+                    {photo.face.eyesClosed
+                      ? `${t.loupe.eyesClosed} (${photo.face.maxBlinkScore}%)`
+                      : t.loupe.eyesOpen}
+                  </dd>
+                  <dt className="text-zinc-500">{t.loupe.smileLabel}</dt>
+                  <dd className="font-mono text-zinc-200 tabular-nums">
+                    {photo.face.smileScore}%
+                  </dd>
+                  {photo.face.faceSharpness !== undefined && (
+                    <>
+                      <dt className="text-zinc-500">{t.loupe.faceSharpnessLabel}</dt>
+                      <dd className="font-mono text-zinc-200 tabular-nums">
+                        {photo.face.faceSharpness} / 100
+                      </dd>
+                    </>
+                  )}
+                </dl>
+              </div>
+            )}
+
+            {photo.supported && !photo.decodeError && photo.file.type !== 'image/svg+xml' && (
+              <div className="flex flex-col gap-2.5 border-t border-zinc-800/80 pt-4">
+                <p className="text-xs font-medium text-zinc-400">{t.loupe.socialAiSection}</p>
+                <button
+                  type="button"
+                  disabled={aiLoading}
+                  onClick={() => void handleRunSingleAi()}
+                  className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50 cursor-pointer"
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  {aiLoading ? t.loupe.socialAiLoading : t.loupe.socialAiBtn}
+                </button>
+                <p className="text-[11px] leading-snug text-amber-400/90">
+                  {t.loupe.socialAiPaidNote}
+                </p>
+                {aiError && (
+                  <p className="rounded border border-rose-500/40 bg-rose-950/40 px-2.5 py-2 text-[11px] text-rose-300">
+                    {aiError}
+                  </p>
+                )}
+                {aiTip && (
+                  <div className="flex flex-col gap-2 rounded-lg border border-zinc-800 bg-[#0d0f12] p-3 text-[11px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-zinc-100">{aiTip.headline}</span>
+                      <span className="font-mono font-semibold text-blue-400 tabular-nums shrink-0">
+                        {aiTip.socialScore}/100
+                      </span>
+                    </div>
+                    <p className="text-zinc-400">
+                      {aiTip.bestPlatforms.join(', ')} ·{' '}
+                      <span className="font-mono text-zinc-300">{aiTip.recommendedCrop}</span>
+                    </p>
+                    <ul className="flex flex-col gap-1 text-zinc-300">
+                      {aiTip.tips.map((tip, i) => (
+                        <li key={i}>• {tip}</li>
+                      ))}
+                    </ul>
+                    {aiTip.captionIdea && (
+                      <>
+                        <div className="flex items-start justify-between gap-2 rounded border border-zinc-800 bg-[#15171b] p-2 text-zinc-300">
+                          <span>{aiTip.captionIdea}</span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(aiTip.captionIdea);
+                                onNotify?.(t.autonomous.socialAiCopiedToast);
+                              } catch {
+                                onNotify?.(aiTip.captionIdea);
+                              }
+                            }}
+                            aria-label={t.autonomous.socialAiCopyCaption}
+                            className="shrink-0 rounded p-0.5 text-zinc-400 hover:text-white cursor-pointer"
+                          >
+                            <Copy className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                        </div>
+                        <p className="text-[10px] text-emerald-400/90">
+                          {t.loupe.socialAiCaptionSaved}
+                        </p>
+                      </>
+                    )}
+                    {onUpdateEnhance && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateEnhance(aiTip.suggestedEnhance);
+                          setCompareMode('stacked');
+                          onNotify?.(t.autonomous.socialAiAppliedToast);
+                        }}
+                        className="rounded-md bg-zinc-200 px-2.5 py-1.5 text-[11px] font-medium text-zinc-950 hover:bg-white cursor-pointer"
+                      >
+                        {t.autonomous.socialAiApplyEnhance}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

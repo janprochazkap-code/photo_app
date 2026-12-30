@@ -8,32 +8,60 @@ import {
   Check,
   ImageOff,
   RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
+  Copy,
   Upload,
+  Loader2,
 } from 'lucide-react';
 import type {
   AutonomousBucket,
+  AutonomousCheckConfig,
+  AutonomousCheckParams,
+  AutonomousCheckToggles,
   AutonomousOptions,
   AutonomousSaveResult,
+  BestPicksOptions,
   ClassificationEntry,
+  DuplicateGroup,
+  EnhanceOptions,
+  EnhanceScope,
   FolderSource,
   PhotoItem,
+  RecommendationAction,
+  SocialPhotoRecommendation,
+  SocialReviewResult,
 } from '../types';
 import { useLanguage } from '../i18n';
 import { formatBytes } from '../utils/format';
 import { BUCKET_ORDER, formatReasonText } from '../utils/classifier';
+import { buildInspectionSummary } from '../utils/recommendations';
+import { MAX_AI_BATCH_PHOTOS, requestSocialAiReview } from '../utils/socialAi';
+import { CheckRulesPanel } from './CheckRulesPanel';
 import {
   isLikelyIframe,
   isSameDirectoryHandle,
   pickOutputDirectoryHandle,
 } from '../utils/folderAccess';
-import { exportAutonomousOutputAsZip, writeAutonomousOutputToFolder } from '../utils/exporter';
+import {
+  downloadAiCaptionsText,
+  exportAutonomousOutputAsZip,
+  writeAutonomousOutputToFolder,
+} from '../utils/exporter';
+import { selectBestPicksWithStats } from '../utils/quality';
+import { hasAnyEnhancement } from '../utils/enhance';
 
 const HERO_IMAGE_PATH = '/src/assets/images/hero_contact_sheet_1798475303145.jpg';
 
 const BUCKET_ACCENT: Record<AutonomousBucket, string> = {
   keep: 'text-emerald-700 dark:text-emerald-400',
+  fair: 'text-sky-700 dark:text-sky-400',
   duplicate: 'text-rose-700 dark:text-rose-400',
   similar: 'text-amber-700 dark:text-amber-400',
+  closed_eyes: 'text-pink-700 dark:text-pink-400',
+  exposure: 'text-orange-700 dark:text-orange-400',
+  screenshots: 'text-violet-700 dark:text-violet-400',
+  small: 'text-zinc-600 dark:text-zinc-300',
   blurry: 'text-amber-700 dark:text-amber-400',
   unsupported: 'text-zinc-600 dark:text-zinc-400',
 };
@@ -46,10 +74,27 @@ interface AutonomousFlowProps {
   byBucket: Record<AutonomousBucket, PhotoItem[]>;
   counts: Record<AutonomousBucket, number>;
   sizes: Record<AutonomousBucket, number>;
+  exactGroups: DuplicateGroup[];
+  similarGroups: DuplicateGroup[];
+  checkConfig: AutonomousCheckConfig;
+  bestPicks: BestPicksOptions;
+  enhance: EnhanceOptions;
+  faceStatus: 'idle' | 'loading' | 'scanning' | 'ready' | 'error';
+  faceProgress: { done: number; total: number };
+  faceError: string | null;
   isDragging: boolean;
   onPickFolder: () => void;
+  onToggleCheck: (key: keyof AutonomousCheckToggles) => void;
+  onUpdateCheckParam: (key: keyof AutonomousCheckParams, value: number) => void;
+  onResetCheckConfig: () => void;
+  onRetryFaceAnalysis: () => void;
+  onUpdateBestPicks: (patch: Partial<BestPicksOptions>) => void;
+  onUpdateEnhance: (patch: Partial<EnhanceOptions>) => void;
   onOverrideBucket: (photoId: string, bucket: AutonomousBucket | null) => void;
-  onOpenLoupe: (photoId: string) => void;
+  onOpenLoupe: (photoId: string, startEnhanced?: boolean) => void;
+  socialAiRecs: Record<string, SocialPhotoRecommendation>;
+  onSaveSocialAiRecs: (recs: SocialPhotoRecommendation[]) => void;
+  onOpenExpertDuplicates: () => void;
   onOpenExpert: () => void;
   onNotify: (msg: string) => void;
 }
@@ -62,10 +107,27 @@ export function AutonomousFlow({
   byBucket,
   counts,
   sizes,
+  exactGroups,
+  similarGroups,
+  checkConfig,
+  bestPicks,
+  enhance,
+  faceStatus,
+  faceProgress,
+  faceError,
   isDragging,
   onPickFolder,
+  onToggleCheck,
+  onUpdateCheckParam,
+  onResetCheckConfig,
+  onRetryFaceAnalysis,
+  onUpdateBestPicks,
+  onUpdateEnhance,
   onOverrideBucket,
   onOpenLoupe,
+  socialAiRecs,
+  onSaveSocialAiRecs,
+  onOpenExpertDuplicates,
   onOpenExpert,
   onNotify,
 }: AutonomousFlowProps) {
@@ -73,12 +135,14 @@ export function AutonomousFlow({
   const inIframe = isLikelyIframe();
 
   const [imageError, setImageError] = useState(false);
+  const [showPreScanRules, setShowPreScanRules] = useState(false);
   const [forceReview, setForceReview] = useState(false);
   const [expandedBucket, setExpandedBucket] = useState<AutonomousBucket | null>(null);
   const [options, setOptions] = useState<AutonomousOptions>({
     groupKeptByMonth: true,
     includeCsvLog: true,
     includeJsonLog: true,
+    includeAiCaptions: true,
   });
 
   const [saving, setSaving] = useState(false);
@@ -90,6 +154,9 @@ export function AutonomousFlow({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [sameFolderWarning, setSameFolderWarning] = useState(false);
   const [saveResult, setSaveResult] = useState<AutonomousSaveResult | null>(null);
+  const [socialAiLoading, setSocialAiLoading] = useState(false);
+  const [socialAiError, setSocialAiError] = useState<string | null>(null);
+  const [socialAiResult, setSocialAiResult] = useState<SocialReviewResult | null>(null);
 
   // Reset per-run UI whenever a different folder is opened
   useEffect(() => {
@@ -98,9 +165,112 @@ export function AutonomousFlow({
     setSaveResult(null);
     setSaveError(null);
     setSameFolderWarning(false);
+    setSocialAiResult(null);
+    setSocialAiError(null);
+    setSocialAiLoading(false);
   }, [source?.fingerprint]);
 
   const totalSize = useMemo(() => photos.reduce((acc, p) => acc + p.size, 0), [photos]);
+  const faceSummary = useMemo(() => {
+    let withFaces = 0;
+    let closedCount = 0;
+    for (const p of photos) {
+      if (p.face && p.face.faceCount > 0) withFaces += 1;
+      if (p.face?.eyesClosed) closedCount += 1;
+    }
+    return { withFaces, closedCount };
+  }, [photos]);
+  const bestPicksDiversify = bestPicks.diversify ?? true;
+  const bestPicksResult = useMemo(
+    () =>
+      selectBestPicksWithStats(photos, entries, bestPicks.topPercent, {
+        diversify: bestPicksDiversify,
+      }),
+    [photos, entries, bestPicks.topPercent, bestPicksDiversify]
+  );
+  const bestPicksList = bestPicksResult.picks;
+  const socialAiCandidates = useMemo(() => {
+    const sourcePool =
+      bestPicksList.length > 0
+        ? bestPicksList
+        : byBucket.keep.length > 0
+          ? byBucket.keep
+          : photos.filter((p) => p.supported && !p.decodeError && p.file.type !== 'image/svg+xml');
+    return sourcePool
+      .filter((p) => p.supported && !p.decodeError && p.file.type !== 'image/svg+xml')
+      .slice(0, MAX_AI_BATCH_PHOTOS);
+  }, [bestPicksList, byBucket.keep, photos]);
+  const photosByIdMap = useMemo(() => new Map(photos.map((p) => [p.id, p])), [photos]);
+  const summary = useMemo(
+    () =>
+      buildInspectionSummary(
+        photos,
+        entries,
+        counts,
+        sizes,
+        exactGroups,
+        similarGroups,
+        checkConfig,
+        enhance,
+        lang
+      ),
+    [photos, entries, counts, sizes, exactGroups, similarGroups, checkConfig, enhance, lang]
+  );
+
+  const handleRunSocialAi = async () => {
+    if (socialAiLoading) return;
+    if (socialAiCandidates.length === 0) {
+      setSocialAiError(t.autonomous.socialAiNoPhotos);
+      return;
+    }
+    setSocialAiError(null);
+    setSocialAiLoading(true);
+    try {
+      const result = await requestSocialAiReview(socialAiCandidates, lang);
+      setSocialAiResult(result);
+      onSaveSocialAiRecs(result.recommendations);
+    } catch (err) {
+      setSocialAiError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSocialAiLoading(false);
+    }
+  };
+  const savedCaptionCount = useMemo(
+    () => photos.filter((p) => Boolean(socialAiRecs[p.id])).length,
+    [photos, socialAiRecs]
+  );
+
+  const handleCopyCaption = async (caption: string) => {
+    try {
+      await navigator.clipboard.writeText(caption);
+      onNotify(t.autonomous.socialAiCopiedToast);
+    } catch {
+      onNotify(caption);
+    }
+  };
+  const enhanceActive = hasAnyEnhancement(enhance);
+  const effectiveOptions = useMemo<AutonomousOptions>(
+    () => ({
+      ...options,
+      bestPicks,
+      enhance,
+    }),
+    [options, bestPicks, enhance]
+  );
+
+  const handleRecommendationAction = (action: RecommendationAction) => {
+    if (action.type === 'open_bucket') {
+      setExpandedBucket(action.bucket);
+      const el = document.getElementById(`bucket-${action.bucket}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else if (action.type === 'enable_enhance') {
+      onUpdateEnhance({ [action.key]: true });
+    } else if (action.type === 'set_similarity') {
+      onUpdateCheckParam('similarityPercent', action.percent);
+    } else if (action.type === 'open_duplicates') {
+      onOpenExpertDuplicates();
+    }
+  };
   const doneCount = photos.length - analyzingCount;
   const pct = photos.length > 0 ? Math.round((doneCount / photos.length) * 100) : 0;
 
@@ -135,9 +305,10 @@ export function AutonomousFlow({
         source.name,
         photos,
         entries,
-        options,
+        effectiveOptions,
         lang,
-        (done, total, name) => setSaveProgress({ done, total, name })
+        (done, total, name) => setSaveProgress({ done, total, name }),
+        socialAiRecs
       );
       setSaveResult(result);
       onNotify(t.autonomous.doneSubtitle(result.folderName, result.totalSaved));
@@ -159,9 +330,10 @@ export function AutonomousFlow({
         source.name,
         photos,
         entries,
-        options,
+        effectiveOptions,
         lang,
-        (done, total, name) => setSaveProgress({ done, total, name })
+        (done, total, name) => setSaveProgress({ done, total, name }),
+        socialAiRecs
       );
       setSaveResult(result);
       onNotify(t.autonomous.doneZipSubtitle(result.folderName, result.totalSaved));
@@ -245,6 +417,14 @@ export function AutonomousFlow({
                   <FolderOpen className="h-4 w-4" aria-hidden="true" />
                   {t.autonomous.pickFolderBtn}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPreScanRules((v) => !v)}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 px-4 py-2.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                  {showPreScanRules ? t.autonomous.setupToggleClose : t.autonomous.setupToggleOpen}
+                </button>
               </div>
 
               <div className="flex items-start gap-2.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
@@ -275,6 +455,18 @@ export function AutonomousFlow({
             </div>
           </div>
         </div>
+
+        {showPreScanRules && (
+          <section className="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#15171b]">
+            <CheckRulesPanel
+              config={checkConfig}
+              compact
+              onToggleRule={onToggleCheck}
+              onUpdateParam={onUpdateCheckParam}
+              onResetDefaults={onResetCheckConfig}
+            />
+          </section>
+        )}
 
         <section
           aria-label={t.welcome.heroFallbackTitle}
@@ -338,7 +530,7 @@ export function AutonomousFlow({
             </div>
           </div>
 
-          <dl className="grid grid-cols-2 gap-4 border-t border-zinc-200 pt-6 dark:border-zinc-800 sm:grid-cols-5">
+          <dl className="grid grid-cols-2 gap-4 border-t border-zinc-200 pt-6 dark:border-zinc-800 sm:grid-cols-3 md:grid-cols-5">
             {BUCKET_ORDER.map((bucket) => (
               <div key={bucket} className="flex flex-col gap-1">
                 <dt className="truncate text-xs text-zinc-500 dark:text-zinc-400">
@@ -398,10 +590,15 @@ export function AutonomousFlow({
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 {t.autonomous.doneOriginalsSafe} {t.autonomous.doneLogNote}
               </p>
+              {(saveResult.bestPicksCount > 0 || saveResult.enhancedCount > 0) && (
+                <p className="font-mono text-xs text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  {t.autonomous.doneExtras(saveResult.bestPicksCount, saveResult.enhancedCount)}
+                </p>
+              )}
             </div>
           </div>
 
-          <dl className="grid grid-cols-2 gap-4 border-t border-zinc-200 pt-5 dark:border-zinc-800 sm:grid-cols-5">
+          <dl className="grid grid-cols-2 gap-4 border-t border-zinc-200 pt-5 dark:border-zinc-800 sm:grid-cols-3 md:grid-cols-5">
             {BUCKET_ORDER.map((bucket) => (
               <div key={bucket} className="flex flex-col gap-0.5">
                 <dt className="truncate text-xs text-zinc-500 dark:text-zinc-400">
@@ -445,6 +642,135 @@ export function AutonomousFlow({
             </p>
           </div>
 
+          {/* Summary & Actionable Recommendations */}
+          <section className="flex flex-col gap-5 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#15171b]">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex flex-col gap-1">
+                <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  {t.autonomous.summaryCardTitle}
+                </p>
+                <h2 className="font-display text-xl font-semibold text-zinc-950 dark:text-zinc-50">
+                  {summary.verdictTitle}
+                </h2>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400">{summary.verdictDetail}</p>
+              </div>
+
+              <div className="flex items-baseline gap-2 shrink-0">
+                <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                  {t.autonomous.healthScoreLabel}
+                </span>
+                <span
+                  className={`font-mono text-2xl font-semibold tabular-nums ${
+                    summary.healthScore >= 85
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : summary.healthScore >= 65
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : 'text-rose-700 dark:text-rose-400'
+                  }`}
+                >
+                  {summary.healthScore}
+                  <span className="text-xs font-normal text-zinc-500">/100</span>
+                </span>
+              </div>
+            </div>
+
+            <dl className="grid grid-cols-2 gap-4 border-t border-zinc-200 pt-4 dark:border-zinc-800 sm:grid-cols-3 lg:grid-cols-6">
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {t.autonomous.statClean}
+                </dt>
+                <dd className="font-mono text-base font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  {summary.keepCount}{' '}
+                  <span className="text-[11px] text-zinc-500">({summary.keepPercent}%)</span>
+                </dd>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {t.autonomous.statDuplicates}
+                </dt>
+                <dd className="font-mono text-base font-medium text-rose-700 dark:text-rose-400 tabular-nums">
+                  {summary.exactDuplicateCount + summary.nearDuplicateCount}
+                </dd>
+                <span className="text-[10px] text-zinc-500 dark:text-zinc-500 tabular-nums">
+                  {t.autonomous.statDuplicatesDetail(
+                    summary.exactDuplicateCount,
+                    summary.nearDuplicateCount
+                  )}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {t.autonomous.statSavings}
+                </dt>
+                <dd className="font-mono text-base font-medium text-zinc-900 dark:text-zinc-100 tabular-nums">
+                  {formatBytes(summary.duplicateReclaimableSize)}
+                </dd>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {t.autonomous.statBlurry}
+                </dt>
+                <dd className="font-mono text-base font-medium text-amber-700 dark:text-amber-400 tabular-nums">
+                  {summary.blurryCount}
+                </dd>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {t.autonomous.statAvgSharpness}
+                </dt>
+                <dd className="font-mono text-base font-medium text-zinc-900 dark:text-zinc-100 tabular-nums">
+                  {summary.avgSharpness !== null ? `${summary.avgSharpness}/100` : '—'}
+                </dd>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {t.autonomous.statAvgQuality}
+                </dt>
+                <dd className="font-mono text-base font-medium text-zinc-900 dark:text-zinc-100 tabular-nums">
+                  {summary.avgQuality !== null ? `${summary.avgQuality}/100` : '—'}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="flex flex-col gap-2.5 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+              <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                {t.autonomous.recommendationsLabel}
+              </p>
+              <ul className="flex flex-col gap-2">
+                {summary.recommendations.map((rec) => (
+                  <li
+                    key={rec.id}
+                    className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 ${
+                      rec.severity === 'high'
+                        ? 'border-rose-500/35 bg-rose-50/60 dark:border-rose-500/30 dark:bg-rose-950/20'
+                        : rec.severity === 'medium'
+                          ? 'border-amber-500/35 bg-amber-50/60 dark:border-amber-500/30 dark:bg-amber-950/20'
+                          : 'border-zinc-200 bg-zinc-50/70 dark:border-zinc-800 dark:bg-[#111317]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                        {rec.title}
+                      </p>
+                      <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                        {rec.description}
+                      </p>
+                    </div>
+                    {rec.action && (
+                      <button
+                        type="button"
+                        onClick={() => handleRecommendationAction(rec.action!)}
+                        className="rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {rec.action.label}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+
           {/* Expandable category summary table */}
           <section className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#15171b]">
             {BUCKET_ORDER.map((bucket) => {
@@ -453,6 +779,7 @@ export function AutonomousFlow({
               return (
                 <div
                   key={bucket}
+                  id={`bucket-${bucket}`}
                   className="border-b border-zinc-200 last:border-b-0 dark:border-zinc-800/80"
                 >
                   <button
@@ -587,9 +914,397 @@ export function AutonomousFlow({
             })}
           </section>
 
-          {/* Safe output options & primary action */}
+          {/* Best picks preview section */}
+          <section className="flex flex-col gap-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#15171b]">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex flex-col gap-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-base font-semibold text-zinc-950 dark:text-zinc-50">
+                    {t.autonomous.bestPicksTitle}
+                  </h2>
+                  <span className="rounded border border-emerald-500/30 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                    {t.autonomous.freeBadge}
+                  </span>
+                </div>
+                <p className="max-w-[60ch] text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                  {t.autonomous.bestPicksDesc}
+                </p>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300 shrink-0">
+                <span>{t.autonomous.bestPicksTopLabel}</span>
+                <select
+                  value={bestPicks.topPercent}
+                  onChange={(e) =>
+                    onUpdateBestPicks({ topPercent: Number(e.target.value) })
+                  }
+                  className="min-h-[30px] rounded border border-zinc-300 bg-white px-2 py-1 font-mono text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                >
+                  <option value={10}>Top 10 %</option>
+                  <option value={20}>Top 20 %</option>
+                  <option value={30}>Top 30 %</option>
+                  <option value={50}>Top 50 %</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm text-zinc-800 dark:text-zinc-200">
+                <input
+                  type="checkbox"
+                  checked={bestPicks.enabled}
+                  onChange={(e) => onUpdateBestPicks({ enabled: e.target.checked })}
+                  className="h-4 w-4 shrink-0 rounded border-zinc-300 accent-blue-500 dark:border-zinc-700"
+                />
+                <span>
+                  {t.autonomous.bestPicksToggle}
+                  {bestPicksList.length > 0 ? ` (${bestPicksList.length})` : ''}
+                </span>
+              </label>
+
+              <label className="flex cursor-pointer items-center gap-2.5 text-xs text-zinc-600 dark:text-zinc-300">
+                <input
+                  type="checkbox"
+                  checked={bestPicksDiversify}
+                  onChange={(e) => onUpdateBestPicks({ diversify: e.target.checked })}
+                  className="h-4 w-4 shrink-0 rounded border-zinc-300 accent-blue-500 dark:border-zinc-700"
+                />
+                <span>{t.autonomous.bestPicksDiversifyToggle}</span>
+              </label>
+
+              {bestPicksDiversify && bestPicksResult.skippedSimilarCount > 0 && (
+                <p className="pl-6 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {t.autonomous.bestPicksDiversifySkipped(bestPicksResult.skippedSimilarCount)}
+                </p>
+              )}
+            </div>
+
+            {(analyzingCount > 0 || faceStatus === 'loading' || faceStatus === 'scanning') && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs text-blue-800 dark:border-blue-500/30 dark:bg-blue-950/30 dark:text-blue-200"
+              >
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                <span>
+                  {analyzingCount > 0
+                    ? t.autonomous.bestPicksUpdatingAnalyze(analyzingCount)
+                    : faceStatus === 'loading'
+                      ? t.autonomous.bestPicksUpdatingFaceLoad
+                      : t.autonomous.bestPicksUpdatingFaceScan(
+                          faceProgress.done,
+                          faceProgress.total
+                        )}
+                </span>
+              </div>
+            )}
+
+            {bestPicksList.length === 0 ? (
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                {t.autonomous.bestPicksEmpty}
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+                {bestPicksList.slice(0, 15).map((photo) => {
+                  const src = photo.thumbnailUrl || photo.previewUrl;
+                  return (
+                    <button
+                      key={photo.id}
+                      type="button"
+                      onClick={() => onOpenLoupe(photo.id, enhanceActive)}
+                      className="group flex flex-col overflow-hidden rounded-lg border border-zinc-200 bg-zinc-50 text-left transition-colors hover:border-blue-500/70 dark:border-zinc-800 dark:bg-[#111317] cursor-pointer"
+                    >
+                      <div className="aspect-[4/3] w-full overflow-hidden bg-zinc-200 dark:bg-zinc-900">
+                        {src ? (
+                          <img
+                            src={src}
+                            alt={photo.name}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                          />
+                        ) : null}
+                      </div>
+                      <div className="flex flex-col gap-0.5 px-2.5 py-2">
+                        <span className="truncate text-[11px] font-medium text-zinc-900 dark:text-zinc-100">
+                          {photo.name}
+                        </span>
+                        <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400 tabular-nums">
+                          {t.autonomous.bestPicksScore(photo.qualityScore ?? 0)}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Opt-in AI Social Media Review (Facebook / Instagram / Stories) */}
+          <section className="flex flex-col gap-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#15171b]">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex flex-col gap-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-base font-semibold text-zinc-950 dark:text-zinc-50">
+                    {t.autonomous.socialAiTitle}
+                  </h2>
+                  <span className="rounded border border-amber-500/40 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                    {t.autonomous.paidBadge}
+                  </span>
+                </div>
+                <p className="max-w-[64ch] text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+                  {t.autonomous.socialAiDesc}
+                </p>
+                <p className="max-w-[64ch] text-[11px] text-zinc-500 dark:text-zinc-500">
+                  {t.autonomous.socialAiPrivacyNote}
+                </p>
+                {savedCaptionCount > 0 && (
+                  <div className="mt-1 flex flex-wrap items-center gap-3">
+                    <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                      {t.autonomous.socialAiSavedCount(savedCaptionCount)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const count = downloadAiCaptionsText(photos, socialAiRecs, lang);
+                        if (count > 0) onNotify(t.autonomous.socialAiDownloadedToast(count));
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-zinc-300 px-2 py-0.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                    >
+                      <Download className="h-3 w-3" aria-hidden="true" />
+                      {t.autonomous.socialAiDownloadCaptions}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-col items-end gap-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={socialAiLoading || socialAiCandidates.length === 0}
+                  onClick={() => void handleRunSocialAi()}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  {socialAiLoading
+                    ? t.autonomous.socialAiLoading
+                    : socialAiResult
+                      ? t.autonomous.socialAiRerun
+                      : t.autonomous.socialAiBtn(socialAiCandidates.length)}
+                </button>
+                <span className="text-[11px] text-amber-700 dark:text-amber-400">
+                  {t.autonomous.socialAiPaidNote}
+                </span>
+              </div>
+            </div>
+
+            {socialAiError && (
+              <p className="rounded-lg border border-rose-500/40 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">
+                {socialAiError}
+              </p>
+            )}
+
+            {socialAiResult && (
+              <div className="flex flex-col gap-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+                {socialAiResult.overallSummary && (
+                  <p className="text-sm text-zinc-800 dark:text-zinc-200">
+                    {socialAiResult.overallSummary}
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {socialAiResult.recommendations.map((rec) => {
+                    const photo = photosByIdMap.get(rec.photoId);
+                    if (!photo) return null;
+                    const src = photo.thumbnailUrl || photo.previewUrl;
+                    return (
+                      <article
+                        key={rec.photoId}
+                        className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-[#111317]"
+                      >
+                        <div className="flex items-start gap-3">
+                          <button
+                            type="button"
+                            onClick={() => onOpenLoupe(photo.id, true)}
+                            className="h-16 w-20 shrink-0 overflow-hidden rounded bg-zinc-200 dark:bg-zinc-900 cursor-zoom-in"
+                            aria-label={t.grid.inspect(photo.name)}
+                          >
+                            {src && (
+                              <img
+                                src={src}
+                                alt={photo.name}
+                                referrerPolicy="no-referrer"
+                                className="h-full w-full object-cover"
+                              />
+                            )}
+                          </button>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                                {photo.name}
+                              </span>
+                              <span className="font-mono text-xs font-semibold text-blue-600 dark:text-blue-400 tabular-nums shrink-0">
+                                {t.autonomous.socialAiScoreLabel(rec.socialScore)}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-xs font-medium text-zinc-800 dark:text-zinc-200">
+                              {rec.headline}
+                            </p>
+                            <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                              {t.autonomous.socialAiPlatformsLabel}: {rec.bestPlatforms.join(', ')} ·{' '}
+                              {t.autonomous.socialAiCropLabel}:{' '}
+                              <span className="font-mono">{rec.recommendedCrop}</span>
+                            </p>
+                          </div>
+                        </div>
+
+                        {rec.tips.length > 0 && (
+                          <ul className="flex flex-col gap-1 border-t border-zinc-200/80 pt-2.5 text-xs text-zinc-700 dark:border-zinc-800/80 dark:text-zinc-300">
+                            {rec.tips.map((tip, i) => (
+                              <li key={i} className="leading-snug">
+                                • {tip}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+
+                        {rec.captionIdea && (
+                          <div className="flex items-start justify-between gap-2 rounded border border-zinc-200/80 bg-white px-2.5 py-2 text-[11px] text-zinc-700 dark:border-zinc-800 dark:bg-[#15171b] dark:text-zinc-300">
+                            <span>
+                              <span className="font-medium text-zinc-500 dark:text-zinc-400">
+                                {t.autonomous.socialAiCaptionLabel}:{' '}
+                              </span>
+                              {rec.captionIdea}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyCaption(rec.captionIdea)}
+                              title={t.autonomous.socialAiCopyCaption}
+                              aria-label={t.autonomous.socialAiCopyCaption}
+                              className="shrink-0 rounded p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
+                            >
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateEnhance(rec.suggestedEnhance);
+                              onNotify(t.autonomous.socialAiAppliedToast);
+                            }}
+                            className="rounded-md bg-zinc-900 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white cursor-pointer"
+                          >
+                            {t.autonomous.socialAiApplyEnhance}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateEnhance(rec.suggestedEnhance);
+                              onOpenLoupe(photo.id, true);
+                            }}
+                            className="rounded-md border border-zinc-300 px-3 py-1.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+                          >
+                            {t.autonomous.socialAiPreviewBeforeAfter}
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Safe output options, automatic check toggles & local enhancements */}
           <section className="flex flex-col gap-5 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-[#15171b]">
-            <div className="flex flex-col gap-2.5">
+            <CheckRulesPanel
+              config={checkConfig}
+              faceStatus={faceStatus}
+              faceProgress={faceProgress}
+              faceError={faceError}
+              faceSummary={faceSummary}
+              onToggleRule={onToggleCheck}
+              onUpdateParam={onUpdateCheckParam}
+              onResetDefaults={onResetCheckConfig}
+              onRetryFaceAnalysis={onRetryFaceAnalysis}
+            />
+
+            <div className="flex flex-col gap-3 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                      {t.autonomous.enhanceTitle}
+                    </p>
+                    <span className="rounded border border-emerald-500/30 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                      {t.autonomous.freeBadge}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                    {t.autonomous.enhanceNote}
+                  </p>
+                </div>
+                {enhanceActive && (bestPicksList[0] || photos.find((p) => p.supported)) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sample = bestPicksList[0] ?? photos.find((p) => p.supported);
+                      if (sample) onOpenLoupe(sample.id, true);
+                    }}
+                    className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {t.autonomous.enhancePreviewBtn}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    { key: 'autoLevels', label: t.autonomous.enhanceAutoLevels },
+                    { key: 'autoWhiteBalance', label: t.autonomous.enhanceAutoWb },
+                    { key: 'shadowLift', label: t.autonomous.enhanceShadowLift },
+                    { key: 'unsharpMask', label: t.autonomous.enhanceUnsharp },
+                    { key: 'vibrance', label: t.autonomous.enhanceVibrance },
+                  ] as Array<{ key: keyof Omit<EnhanceOptions, 'scope'>; label: string }>
+                ).map((item) => (
+                  <label
+                    key={item.key}
+                    className="flex cursor-pointer items-center gap-2.5 text-sm text-zinc-800 dark:text-zinc-200"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={enhance[item.key]}
+                      onChange={(e) => onUpdateEnhance({ [item.key]: e.target.checked })}
+                      className="h-4 w-4 shrink-0 rounded border-zinc-300 accent-blue-500 dark:border-zinc-700"
+                    />
+                    <span>{item.label}</span>
+                  </label>
+                ))}
+              </div>
+
+              {enhanceActive && (
+                <label className="flex flex-wrap items-center gap-2.5 pt-1 text-xs text-zinc-600 dark:text-zinc-300">
+                  <span>{t.autonomous.enhanceScopeLabel}</span>
+                  <select
+                    value={enhance.scope}
+                    onChange={(e) =>
+                      onUpdateEnhance({ scope: e.target.value as EnhanceScope })
+                    }
+                    className="min-h-[30px] rounded border border-zinc-300 bg-white px-2 py-1 text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  >
+                    <option value="kept_best">{t.autonomous.enhanceScopeKeptBest}</option>
+                    <option value="all_supported">{t.autonomous.enhanceScopeAll}</option>
+                  </select>
+                </label>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-2.5 border-t border-zinc-200 pt-4 dark:border-zinc-800">
               <label className="flex cursor-pointer items-center gap-2.5 text-sm text-zinc-800 dark:text-zinc-200">
                 <input
                   type="checkbox"
@@ -616,6 +1331,21 @@ export function AutonomousFlow({
                 />
                 <span>{t.autonomous.includeAuditLog}</span>
               </label>
+              {savedCaptionCount > 0 && (
+                <label className="flex cursor-pointer items-center gap-2.5 text-sm text-zinc-800 dark:text-zinc-200">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(options.includeAiCaptions)}
+                    onChange={(e) =>
+                      setOptions((o) => ({ ...o, includeAiCaptions: e.target.checked }))
+                    }
+                    className="h-4 w-4 rounded border-zinc-300 accent-blue-500 dark:border-zinc-700"
+                  />
+                  <span>
+                    {t.autonomous.includeAiCaptionsLabel} ({savedCaptionCount})
+                  </span>
+                </label>
+              )}
             </div>
 
             {sameFolderWarning && (

@@ -189,7 +189,7 @@ export function InspectionTable({
                   {photo.sharpness !== undefined ? (
                     <span
                       className={
-                        photo.sharpness < 38
+                        photo.sharpness < 50
                           ? 'text-amber-600 dark:text-amber-400'
                           : 'text-zinc-700 dark:text-zinc-200'
                       }

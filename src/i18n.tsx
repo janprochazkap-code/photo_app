@@ -91,14 +91,112 @@ interface Translations {
     redundantHint: (size: string) => string;
     groupByMonth: string;
     includeAuditLog: string;
+    checksTitle: string;
+    checkClosedEyes: string;
+    checkExposure: string;
+    checkScreenshots: string;
+    checkSmall: string;
+    checkResizedDups: string;
+    facePrivacyNote: string;
+    faceLoadingModel: string;
+    faceScanningProgress: (done: number, total: number) => string;
+    faceReadySummary: (withFaces: number, closedCount: number) => string;
+    faceError: (msg: string) => string;
+    faceRetry: string;
+    setupHeading: string;
+    setupToggleOpen: string;
+    setupToggleClose: string;
+    setupActiveCount: (active: number, total: number) => string;
+    setupResetDefaults: string;
+    setupExtensibleNote: string;
+    summaryCardTitle: string;
+    healthScoreLabel: string;
+    statClean: string;
+    statDuplicates: string;
+    statDuplicatesDetail: (exact: number, near: number) => string;
+    statBlurry: string;
+    statAvgSharpness: string;
+    statAvgQuality: string;
+    statSavings: string;
+    recommendationsLabel: string;
+    kindLabels: Record<'group' | 'quality' | 'ai' | 'metadata', string>;
+    bestPicksTitle: string;
+    bestPicksDesc: string;
+    bestPicksToggle: string;
+    bestPicksDiversifyToggle: string;
+    bestPicksDiversifySkipped: (count: number) => string;
+    bestPicksUpdatingAnalyze: (remaining: number) => string;
+    bestPicksUpdatingFaceLoad: string;
+    bestPicksUpdatingFaceScan: (done: number, total: number) => string;
+    bestPicksTopLabel: string;
+    bestPicksEmpty: string;
+    bestPicksScore: (score: number) => string;
+    enhanceTitle: string;
+    enhanceNote: string;
+    enhanceAutoLevels: string;
+    enhanceAutoWb: string;
+    enhanceShadowLift: string;
+    enhanceUnsharp: string;
+    enhanceVibrance: string;
+    enhanceScopeLabel: string;
+    enhanceScopeKeptBest: string;
+    enhanceScopeAll: string;
+    enhancePreviewBtn: string;
+    socialAiTitle: string;
+    socialAiDesc: string;
+    socialAiPrivacyNote: string;
+    socialAiPaidNote: string;
+    socialAiBtn: (count: number) => string;
+    socialAiLoading: string;
+    socialAiRerun: string;
+    socialAiCropLabel: string;
+    socialAiPlatformsLabel: string;
+    socialAiCaptionLabel: string;
+    socialAiApplyEnhance: string;
+    socialAiAppliedToast: string;
+    socialAiCopyCaption: string;
+    socialAiCopiedToast: string;
+    socialAiPreviewBeforeAfter: string;
+    socialAiNoPhotos: string;
+    socialAiScoreLabel: (score: number) => string;
+    freeBadge: string;
+    paidBadge: string;
+    socialAiSavedCount: (count: number) => string;
+    socialAiDownloadCaptions: string;
+    socialAiDownloadedToast: (count: number) => string;
+    includeAiCaptionsLabel: string;
     saveToNewFolder: string;
     downloadZip: string;
     openExpert: string;
     checkAnotherFolder: string;
     writingProgress: (done: number, total: number) => string;
     sameFolderNotice: string;
-    bucketTitles: Record<'keep' | 'duplicate' | 'similar' | 'blurry' | 'unsupported', string>;
-    bucketDescs: Record<'keep' | 'duplicate' | 'similar' | 'blurry' | 'unsupported', string>;
+    bucketTitles: Record<
+      | 'keep'
+      | 'fair'
+      | 'duplicate'
+      | 'similar'
+      | 'closed_eyes'
+      | 'exposure'
+      | 'screenshots'
+      | 'small'
+      | 'blurry'
+      | 'unsupported',
+      string
+    >;
+    bucketDescs: Record<
+      | 'keep'
+      | 'fair'
+      | 'duplicate'
+      | 'similar'
+      | 'closed_eyes'
+      | 'exposure'
+      | 'screenshots'
+      | 'small'
+      | 'blurry'
+      | 'unsupported',
+      string
+    >;
     emptyBucket: string;
     moveToLabel: string;
     resetOverride: string;
@@ -107,6 +205,7 @@ interface Translations {
     doneZipSubtitle: (zipName: string, count: number) => string;
     doneOriginalsSafe: string;
     doneLogNote: string;
+    doneExtras: (bestCount: number, enhancedCount: number) => string;
     openExpertAfterDone: string;
     cap1Title: string;
     cap1Desc: string;
@@ -163,6 +262,7 @@ interface Translations {
       resolution: string;
       sharpest: string;
       softest: string;
+      quality: string;
     };
     densityLabel: string;
     compactGrid: string;
@@ -243,8 +343,11 @@ interface Translations {
     keepNewest: string;
     keepSharpest: string;
     keepLargest: string;
+    keepBest: string;
     keep: string;
     reject: string;
+    similarityThresholdLabel: string;
+    similarityBadge: (minPct: number, maxPct: number) => string;
   };
   loupe: {
     dialogLabel: (name: string) => string;
@@ -279,8 +382,35 @@ interface Translations {
     qualitySection: string;
     sharpness: string;
     brightness: string;
+    qualityScore: string;
+    qualityBreakdownLabels: {
+      sharpness: string;
+      exposure: string;
+      resolution: string;
+      color: string;
+      composition: string;
+    };
+    beforeAfterBefore: string;
+    beforeAfterAfter: string;
+    beforeAfterStacked: string;
+    beforeAfterOriginalLabel: string;
+    beforeAfterEnhancedLabel: string;
+    beforeAfterLoading: string;
+    beforeAfterHint: string;
+    faceSection: string;
+    faceCountLabel: string;
+    eyesLabel: string;
+    eyesOpen: string;
+    eyesClosed: string;
+    smileLabel: string;
+    faceSharpnessLabel: string;
     paletteSection: string;
     matchingCopies: (count: number) => string;
+    socialAiBtn: string;
+    socialAiPaidNote: string;
+    socialAiCaptionSaved: string;
+    socialAiLoading: string;
+    socialAiSection: string;
   };
   exportView: {
     title: string;
@@ -392,6 +522,97 @@ const cs: Translations = {
     redundantHint: (size) => `Přesné duplicity zabírají navíc ${size}.`,
     groupByMonth: 'Členit Ponechane podle roku a měsíce (např. 2026-08/)',
     includeAuditLog: 'Přiložit protokol změn (CSV a JSON)',
+    checksTitle: 'Automatické kontroly',
+    checkClosedEyes: 'Zavřené oči a úsměv (AI obličeje přímo v prohlížeči)',
+    checkExposure: 'Špatná expozice (moc tmavé, přepálené, prázdné)',
+    checkScreenshots: 'Screenshoty, dokumenty a účtenky',
+    checkSmall: 'Malé obrázky a miniatury (< 1 MP nebo strana < 600 px)',
+    checkResizedDups: 'Rozpoznat zmenšené / horší kopie jako duplicity',
+    facePrivacyNote:
+      'Analýza obličejů běží lokálně v prohlížeči (žádné fotky se nikam neodesílají; při prvním spuštění se stáhne model ~4 MB do cache prohlížeče).',
+    faceLoadingModel: 'Načítám lokální AI model pro obličeje (~4 MB)…',
+    faceScanningProgress: (done, total) => `Kontroluji obličeje a mrknutí: ${done} / ${total}`,
+    faceReadySummary: (withFaces, closedCount) =>
+      `Obličeje nalezeny na ${pluralPhotos(withFaces, 'cs')} · zavřené oči: ${closedCount}`,
+    faceError: (msg) => `Kontrola obličejů selhala: ${msg}`,
+    faceRetry: 'Zkusit znovu',
+    setupHeading: 'Filtry a prahy automatické kontroly',
+    setupToggleOpen: 'Nastavit filtry a prahy',
+    setupToggleClose: 'Skrýt nastavení filtrů',
+    setupActiveCount: (active, total) => `Aktivní filtry: ${active} / ${total}`,
+    setupResetDefaults: 'Obnovit výchozí',
+    setupExtensibleNote:
+      'Pravidla jsou připravena jako rozšiřitelné moduly — každý nový filtr přidaný do registru pravidel se automaticky zobrazí zde i ve shrnutí.',
+    summaryCardTitle: 'Shrnutí a doporučení',
+    healthScoreLabel: 'Skóre složky',
+    statClean: 'Ostré a čisté',
+    statDuplicates: 'Duplicity',
+    statDuplicatesDetail: (exact, near) => `${exact} přesných · ${near} podobných`,
+    statBlurry: 'Rozmazané',
+    statAvgSharpness: 'Průměr ostrosti',
+    statAvgQuality: 'Průměr kvality',
+    statSavings: 'Možná úspora',
+    recommendationsLabel: 'Doporučené kroky',
+    kindLabels: {
+      group: 'Skupiny',
+      quality: 'Kvalita',
+      ai: 'Lokální AI',
+      metadata: 'Metadata',
+    },
+    bestPicksTitle: 'Nejlepší výběr (skóre kvality)',
+    bestPicksDesc:
+      'Lokální hodnocení 0–100 kombinuje ostrost (včetně středu snímku / bokehu), expozici, rozlišení a barevnost.',
+    bestPicksToggle: 'Přidat kopie nejlepších snímků do složky Nejlepsi_vyber/',
+    bestPicksDiversifyToggle:
+      'Různorodý výběr (z podobných scén a sérií vybrat jen 1 nejlepší — 100 % lokálně zdarma)',
+    bestPicksDiversifySkipped: (count) =>
+      `Vynecháno ${count} podobných záběrů ze stejné scény, aby byl výběr pestřejší.`,
+    bestPicksUpdatingAnalyze: (remaining) =>
+      `Ještě probíhá analýza fotek (zbývá ${remaining}) — pořadí a výběr se mohou průběžně měnit.`,
+    bestPicksUpdatingFaceLoad:
+      'Spouští se lokální kontrola obličejů — výběr se může po vyhodnocení ještě zpřesnit.',
+    bestPicksUpdatingFaceScan: (done, total) =>
+      `Probíhá lokální kontrola obličejů (${done}/${total}) — pořadí se může po dokončení ještě změnit.`,
+    bestPicksTopLabel: 'Rozsah výběru',
+    bestPicksEmpty: 'Žádné ostré fotky pro nejlepší výběr.',
+    bestPicksScore: (score) => `Skóre ${score}/100`,
+    enhanceTitle: 'Automatické vylepšení kopií (100% lokálně v prohlížeči)',
+    enhanceNote:
+      'Úpravy se aplikují jen na ukládané kopie. Původní soubory zůstávají zcela beze změny.',
+    enhanceAutoLevels: 'Auto jas a kontrast (vytažení úrovní)',
+    enhanceAutoWb: 'Auto vyvážení bílé (jemné odstranění nádechu)',
+    enhanceShadowLift: 'Projasnění tmavých stínů',
+    enhanceUnsharp: 'Jemné doostření (Unsharp Mask)',
+    enhanceVibrance: 'Lehké oživení barev (Vibrance)',
+    enhanceScopeLabel: 'Použít vylepšení na',
+    enhanceScopeKeptBest: 'Jen Ponechane a Nejlepsi_vyber (rychlejší)',
+    enhanceScopeAll: 'Všechny podporované fotky (včetně tmavších a středních)',
+    enhancePreviewBtn: 'Porovnat Před / Po',
+    socialAiTitle: 'AI poradce pro sociální sítě (Facebook, Instagram)',
+    socialAiDesc:
+      'AI zhodnotí vybrané nejlepší fotky a navrhne konkrétní vylepšení pro vyšší atraktivitu: vhodný ořez, úpravy světla a barev, nejlepší síť i nápad na popisek.',
+    socialAiPrivacyNote:
+      'Volitelná placená funkce (využívá Gemini API): po kliknutí se odešle jen malý zmenšený náhled (max. 640 px JPEG) až 8 vybraných fotek. Originály na PC zůstávají nedotčené.',
+    socialAiPaidNote: 'Placená funkce (Gemini API)',
+    socialAiBtn: (count) => `AI návrh pro sítě (${count})`,
+    socialAiLoading: 'AI hodnotí vybrané fotky…',
+    socialAiRerun: 'Analyzovat znovu',
+    socialAiCropLabel: 'Doporučený ořez',
+    socialAiPlatformsLabel: 'Nejlepší síť',
+    socialAiCaptionLabel: 'Nápad na popisek',
+    socialAiApplyEnhance: 'Použít navržené úpravy',
+    socialAiAppliedToast: 'Navržené AI úpravy byly nastaveny pro ukládané kopie.',
+    socialAiCopyCaption: 'Kopírovat popisek',
+    socialAiCopiedToast: 'Popisek zkopírován do schránky.',
+    socialAiPreviewBeforeAfter: 'Před / Po (pod sebou)',
+    socialAiNoPhotos: 'Pro AI analýzu nejsou k dispozici žádné podporované fotky.',
+    socialAiScoreLabel: (score) => `Sítě ${score}/100`,
+    freeBadge: 'Zdarma · lokálně',
+    paidBadge: 'Placená · Gemini API',
+    socialAiSavedCount: (count) => `Uloženo ${count} AI popisků pro export`,
+    socialAiDownloadCaptions: 'Stáhnout AI_popisky.txt',
+    socialAiDownloadedToast: (count) => `Staženo ${count} AI popisků do souboru AI_popisky.txt.`,
+    includeAiCaptionsLabel: 'Přibalit vygenerované AI popisky (AI_popisky.csv a .txt · placená AI část)',
     saveToNewFolder: 'Uložit výsledek do nové složky',
     downloadZip: 'Stáhnout jako ZIP',
     openExpert: 'Otevřít expertní režim',
@@ -401,16 +622,26 @@ const cs: Translations = {
       'Vybrali jste stejnou složku jako zdroj – pro bezpečnost uvnitř ní vytvořím novou oddělenou podsložku s výsledkem.',
     bucketTitles: {
       keep: 'Ponechane',
+      fair: 'Stredni_ostrost',
       duplicate: 'Duplicity',
       similar: 'Podobne_k_prohlidce',
+      closed_eyes: 'Zavrene_oci',
+      exposure: 'Spatna_expozice',
+      screenshots: 'Screenshoty_a_dokumenty',
+      small: 'Male_obrazky',
       blurry: 'Neostre',
       unsupported: 'RAW_bez_nahledu',
     },
     bucketDescs: {
-      keep: 'Originální a ostré snímky bez zjištěných problémů',
-      duplicate: 'Bytově shodné kopie (SHA-256) – po jedné kopii zůstává v Ponechane',
+      keep: 'Pouze ostré snímky (90–100) bez zjištěných problémů',
+      fair: 'Středně ostré snímky (50–89) mimo kategorii Ostré',
+      duplicate: 'Přesné (SHA-256) i zmenšené kopie – originál zůstává mimo Duplicity',
       similar: 'Vizuálně podobné snímky ze sérií pro rychlou lidskou kontrolu',
-      blurry: 'Výrazně neostré snímky pod konzervativním prahem ostrosti',
+      closed_eyes: 'Fotky s detekovaným mrknutím / zavřenýma očima (AI v prohlížeči)',
+      exposure: 'Příliš tmavé, přepálené nebo jednobarevné / prázdné snímky',
+      screenshots: 'Snímky obrazovky, focené dokumenty, účtenky a poznámky',
+      small: 'Miniatury a malé obrázky pod 1 MP (kratší strana pod 600 px)',
+      blurry: 'Neostré snímky se skóre ostrosti pod 50',
       unsupported: 'RAW / HEIC / nepodporované formáty bez náhledu v prohlížeči',
     },
     emptyBucket: 'V této složce nebudou žádné soubory.',
@@ -423,6 +654,12 @@ const cs: Translations = {
       `Byl stažen archiv ${zipName} obsahující ${pluralFiles(count, 'cs')}.`,
     doneOriginalsSafe: 'Vaše původní složka zůstala zcela beze změny.',
     doneLogNote: 'Uvnitř složky najdete také soubory protokol_zmen.csv a protokol_zmen.json s důvodem zařazení každé fotky.',
+    doneExtras: (bestCount, enhancedCount) => {
+      const parts: string[] = [];
+      if (bestCount > 0) parts.push(`Nejlepsi_vyber/: ${pluralPhotos(bestCount, 'cs')}`);
+      if (enhancedCount > 0) parts.push(`vylepšených kopií: ${enhancedCount}`);
+      return parts.join(' · ');
+    },
     openExpertAfterDone: 'Prohlédnout v expertním režimu',
     cap1Title: '01. Zdroj jen pro čtení',
     cap1Desc:
@@ -500,6 +737,7 @@ const cs: Translations = {
       resolution: 'Nejvyšší rozlišení',
       sharpest: 'Nejostřejší',
       softest: 'Nejméně ostré',
+      quality: 'Nejlepší skóre',
     },
     densityLabel: 'Velikost mřížky',
     compactGrid: 'Kompaktní mřížka',
@@ -585,8 +823,12 @@ const cs: Translations = {
     keepNewest: 'Ponechat nejnovější, ostatní vyřadit',
     keepSharpest: 'Ponechat nejostřejší',
     keepLargest: 'Ponechat největší',
+    keepBest: 'Ponechat nejlepší (skóre)',
     keep: 'Ponechat',
     reject: 'Vyřadit',
+    similarityThresholdLabel: 'Práh shody',
+    similarityBadge: (minPct, maxPct) =>
+      minPct === maxPct ? `${maxPct} % shoda` : `${minPct}–${maxPct} % shoda`,
   },
   loupe: {
     dialogLabel: (name) => `Detail ${name}`,
@@ -621,8 +863,35 @@ const cs: Translations = {
     qualitySection: 'Kvalita snímku',
     sharpness: 'Ostrost',
     brightness: 'Jas',
+    qualityScore: 'Celkové skóre',
+    qualityBreakdownLabels: {
+      sharpness: 'Ostrost',
+      exposure: 'Expozice',
+      resolution: 'Rozlišení',
+      color: 'Barvy',
+      composition: 'Kompozice',
+    },
+    beforeAfterBefore: 'Originál',
+    beforeAfterAfter: 'Vylepšeno',
+    beforeAfterStacked: 'Pod sebou',
+    beforeAfterOriginalLabel: 'Původní fotka (bez úprav)',
+    beforeAfterEnhancedLabel: 'Po lokální úpravě (zdarma)',
+    beforeAfterLoading: 'Počítám náhled…',
+    beforeAfterHint: 'E: přepnout Před / Po / Pod sebou',
+    faceSection: 'Obličeje (AI v prohlížeči)',
+    faceCountLabel: 'Počet',
+    eyesLabel: 'Oči',
+    eyesOpen: 'Otevřené',
+    eyesClosed: 'Zavřené',
+    smileLabel: 'Úsměv',
+    faceSharpnessLabel: 'Ostrost obličeje',
     paletteSection: 'Barevná paleta',
     matchingCopies: (count) => `Odpovídající kopie (${count})`,
+    socialAiBtn: 'AI tip pro sítě (IG / FB)',
+    socialAiPaidNote: 'Placená funkce (Gemini API — může čerpat placený limit).',
+    socialAiCaptionSaved: 'Popisek uložen pro export (AI_popisky).',
+    socialAiLoading: 'AI analyzuje fotku…',
+    socialAiSection: 'AI doporučení pro sítě',
   },
   exportView: {
     title: 'Hromadné zpracování a export kopií',
@@ -761,6 +1030,97 @@ const en: Translations = {
     redundantHint: (size) => `Exact duplicates account for ${size} of extra space.`,
     groupByMonth: 'Group Kept photos by year and month (e.g. 2026-08/)',
     includeAuditLog: 'Include change log (CSV and JSON)',
+    checksTitle: 'Automatic checks',
+    checkClosedEyes: 'Closed eyes & smiles (in-browser face AI)',
+    checkExposure: 'Bad exposure (too dark, overexposed, blank)',
+    checkScreenshots: 'Screenshots, documents, and receipts',
+    checkSmall: 'Small images and thumbnails (< 1 MP or edge < 600 px)',
+    checkResizedDups: 'Treat resized / lower-quality copies as duplicates',
+    facePrivacyNote:
+      'Face analysis runs locally in your browser (no photos are uploaded; ~4 MB model weights cache on first run).',
+    faceLoadingModel: 'Loading local face AI model (~4 MB)…',
+    faceScanningProgress: (done, total) => `Checking faces & blinks: ${done} / ${total}`,
+    faceReadySummary: (withFaces, closedCount) =>
+      `Faces found in ${pluralPhotos(withFaces, 'en')} · closed eyes: ${closedCount}`,
+    faceError: (msg) => `Face check failed: ${msg}`,
+    faceRetry: 'Retry',
+    setupHeading: 'Automatic check filters & thresholds',
+    setupToggleOpen: 'Configure filters & thresholds',
+    setupToggleClose: 'Hide filter settings',
+    setupActiveCount: (active, total) => `Active filters: ${active} / ${total}`,
+    setupResetDefaults: 'Reset defaults',
+    setupExtensibleNote:
+      'Rules are registered as modular plugins — any new filter added to the rule registry automatically appears here and in the summary.',
+    summaryCardTitle: 'Summary & recommendations',
+    healthScoreLabel: 'Folder health',
+    statClean: 'Clean & sharp',
+    statDuplicates: 'Duplicates',
+    statDuplicatesDetail: (exact, near) => `${exact} exact · ${near} near`,
+    statBlurry: 'Blurry',
+    statAvgSharpness: 'Avg sharpness',
+    statAvgQuality: 'Avg quality',
+    statSavings: 'Reclaimable',
+    recommendationsLabel: 'Recommended actions',
+    kindLabels: {
+      group: 'Groups',
+      quality: 'Quality',
+      ai: 'Local AI',
+      metadata: 'Metadata',
+    },
+    bestPicksTitle: 'Best picks (quality score)',
+    bestPicksDesc:
+      'Local 0–100 score combining sharpness (including center/bokeh), exposure, resolution, and color balance.',
+    bestPicksToggle: 'Copy top-ranked photos into Best_picks/ folder',
+    bestPicksDiversifyToggle:
+      'Diverse selection (pick only the best 1 from similar scenes/bursts — 100% free & local)',
+    bestPicksDiversifySkipped: (count) =>
+      `Skipped ${count} similar shots from the same scene to keep the selection varied.`,
+    bestPicksUpdatingAnalyze: (remaining) =>
+      `Photo analysis is still running (${remaining} left) — ranking and picks may still shift.`,
+    bestPicksUpdatingFaceLoad:
+      'Starting local face analysis — picks may still adjust once completed.',
+    bestPicksUpdatingFaceScan: (done, total) =>
+      `Running local face analysis (${done}/${total}) — ranking may still shift until finished.`,
+    bestPicksTopLabel: 'Selection size',
+    bestPicksEmpty: 'No sharp photos available for best picks yet.',
+    bestPicksScore: (score) => `Score ${score}/100`,
+    enhanceTitle: 'Automatic copy enhancement (100% local in browser)',
+    enhanceNote:
+      'Adjustments are applied only to saved output copies. Original files stay completely untouched.',
+    enhanceAutoLevels: 'Auto brightness & contrast (levels stretch)',
+    enhanceAutoWb: 'Auto white balance (gentle tint fix)',
+    enhanceShadowLift: 'Shadow lift for dark scenes',
+    enhanceUnsharp: 'Gentle sharpening (Unsharp Mask)',
+    enhanceVibrance: 'Subtle color boost (Vibrance)',
+    enhanceScopeLabel: 'Apply enhancement to',
+    enhanceScopeKeptBest: 'Kept & Best_picks only (faster)',
+    enhanceScopeAll: 'All supported photos (including fair & dark)',
+    enhancePreviewBtn: 'Compare Before / After',
+    socialAiTitle: 'AI social media coach (Facebook, Instagram)',
+    socialAiDesc:
+      'AI reviews your top photos and suggests concrete upgrades for stronger engagement: ideal crop ratio, light & color adjustments, best platform, and a caption idea.',
+    socialAiPrivacyNote:
+      'Opt-in paid feature (uses Gemini API): clicking sends only compact downscaled previews (max 640 px JPEG) for up to 8 selected photos. Originals on disk remain untouched.',
+    socialAiPaidNote: 'Paid feature (Gemini API)',
+    socialAiBtn: (count) => `AI Social Review (${count})`,
+    socialAiLoading: 'AI is reviewing selected photos…',
+    socialAiRerun: 'Run again',
+    socialAiCropLabel: 'Recommended crop',
+    socialAiPlatformsLabel: 'Best platforms',
+    socialAiCaptionLabel: 'Caption idea',
+    socialAiApplyEnhance: 'Apply suggested edits',
+    socialAiAppliedToast: 'AI-suggested adjustments applied for saved copies.',
+    socialAiCopyCaption: 'Copy caption',
+    socialAiCopiedToast: 'Caption copied to clipboard.',
+    socialAiPreviewBeforeAfter: 'Before / After (stacked)',
+    socialAiNoPhotos: 'No supported photos are available for AI analysis.',
+    socialAiScoreLabel: (score) => `Social ${score}/100`,
+    freeBadge: 'Free · local',
+    paidBadge: 'Paid · Gemini API',
+    socialAiSavedCount: (count) => `${count} AI captions saved for export`,
+    socialAiDownloadCaptions: 'Download AI_captions.txt',
+    socialAiDownloadedToast: (count) => `Downloaded ${count} AI captions to AI_captions.txt.`,
+    includeAiCaptionsLabel: 'Include generated AI captions (AI_captions.csv & .txt · paid AI)',
     saveToNewFolder: 'Save result to new folder',
     downloadZip: 'Download as ZIP',
     openExpert: 'Open expert mode',
@@ -770,16 +1130,26 @@ const en: Translations = {
       'You selected the source folder itself—for safety, a new separate result subfolder will be created inside it.',
     bucketTitles: {
       keep: 'Kept',
+      fair: 'Fair_sharpness',
       duplicate: 'Duplicates',
       similar: 'Similar_to_review',
+      closed_eyes: 'Closed_eyes',
+      exposure: 'Bad_exposure',
+      screenshots: 'Screenshots_and_docs',
+      small: 'Small_images',
       blurry: 'Blurry',
       unsupported: 'RAW_no_preview',
     },
     bucketDescs: {
-      keep: 'Unique, sharp photos with no detected issues',
-      duplicate: 'Byte-identical copies (SHA-256) — one copy remains in Kept',
+      keep: 'Sharp photos only (90–100) with no detected issues',
+      fair: 'Fair sharpness photos (50–89) outside the sharp band',
+      duplicate: 'Exact (SHA-256) and resized copies — best copy stays outside Duplicates',
       similar: 'Visually similar burst shots for quick human review',
-      blurry: 'Significantly blurry photos below a conservative threshold',
+      closed_eyes: 'Photos with detected blink / closed eyes (in-browser AI)',
+      exposure: 'Too dark, blown highlights, or blank/solid frames',
+      screenshots: 'Screenshots, photographed documents, receipts, and text pages',
+      small: 'Thumbnails and small images below 1 MP (short edge under 600 px)',
+      blurry: 'Soft photos scoring below 50 on sharpness',
       unsupported: 'RAW / HEIC / formats without browser preview',
     },
     emptyBucket: 'No files will be placed in this folder.',
@@ -792,6 +1162,12 @@ const en: Translations = {
       `Downloaded archive ${zipName} containing ${pluralFiles(count, 'en')}.`,
     doneOriginalsSafe: 'Your original source folder was left completely unchanged.',
     doneLogNote: 'The output includes change_log.csv and change_log.json explaining every decision.',
+    doneExtras: (bestCount, enhancedCount) => {
+      const parts: string[] = [];
+      if (bestCount > 0) parts.push(`Best_picks/: ${pluralPhotos(bestCount, 'en')}`);
+      if (enhancedCount > 0) parts.push(`enhanced copies: ${enhancedCount}`);
+      return parts.join(' · ');
+    },
     openExpertAfterDone: 'Inspect in expert mode',
     cap1Title: '01. Read-only source',
     cap1Desc:
@@ -869,6 +1245,7 @@ const en: Translations = {
       resolution: 'Highest resolution',
       sharpest: 'Sharpest first',
       softest: 'Softest first',
+      quality: 'Best score',
     },
     densityLabel: 'Grid density',
     compactGrid: 'Compact grid',
@@ -954,8 +1331,12 @@ const en: Translations = {
     keepNewest: 'Keep newest, reject others',
     keepSharpest: 'Keep sharpest',
     keepLargest: 'Keep largest',
+    keepBest: 'Keep best (score)',
     keep: 'Keep',
     reject: 'Reject',
+    similarityThresholdLabel: 'Match threshold',
+    similarityBadge: (minPct, maxPct) =>
+      minPct === maxPct ? `${maxPct}% match` : `${minPct}–${maxPct}% match`,
   },
   loupe: {
     dialogLabel: (name) => `Inspect ${name}`,
@@ -991,8 +1372,35 @@ const en: Translations = {
     qualitySection: 'Quality readout',
     sharpness: 'Sharpness',
     brightness: 'Brightness',
+    qualityScore: 'Quality score',
+    qualityBreakdownLabels: {
+      sharpness: 'Sharpness',
+      exposure: 'Exposure',
+      resolution: 'Resolution',
+      color: 'Color',
+      composition: 'Composition',
+    },
+    beforeAfterBefore: 'Original',
+    beforeAfterAfter: 'Enhanced',
+    beforeAfterStacked: 'Stacked',
+    beforeAfterOriginalLabel: 'Original photo (untouched)',
+    beforeAfterEnhancedLabel: 'After local edit (free)',
+    beforeAfterLoading: 'Rendering preview…',
+    beforeAfterHint: 'E: toggle Before / After / Stacked',
+    faceSection: 'Faces (in-browser AI)',
+    faceCountLabel: 'Count',
+    eyesLabel: 'Eyes',
+    eyesOpen: 'Open',
+    eyesClosed: 'Closed',
+    smileLabel: 'Smile',
+    faceSharpnessLabel: 'Face sharpness',
     paletteSection: 'Palette',
     matchingCopies: (count) => `Matching copies (${count})`,
+    socialAiBtn: 'AI tips for social (IG / FB)',
+    socialAiPaidNote: 'Paid feature (Gemini API — may use paid quota).',
+    socialAiCaptionSaved: 'Caption saved for export (AI_captions).',
+    socialAiLoading: 'AI is analyzing photo…',
+    socialAiSection: 'AI social tips',
   },
   exportView: {
     title: 'Batch process & export copies',

@@ -83,8 +83,8 @@ export function getSharpnessLabel(
   labels?: { sharp: string; fair: string; soft: string }
 ): string {
   if (score === undefined) return '—';
-  if (score >= 62) return labels?.sharp ?? 'Sharp';
-  if (score >= 38) return labels?.fair ?? 'Fair';
+  if (score >= 90) return labels?.sharp ?? 'Sharp';
+  if (score >= 50) return labels?.fair ?? 'Fair';
   return labels?.soft ?? 'Soft';
 }
 

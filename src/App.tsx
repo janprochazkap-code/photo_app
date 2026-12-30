@@ -15,11 +15,17 @@ import {
 import type {
   AppMode,
   AutonomousBucket,
+  AutonomousCheckConfig,
+  AutonomousCheckParams,
+  AutonomousCheckToggles,
+  BestPicksOptions,
+  EnhanceOptions,
   FilterState,
   FolderSource,
   GridDensity,
   PhotoItem,
   PhotoStatus,
+  SocialPhotoRecommendation,
   SortField,
   WorkspaceTab,
 } from './types';
@@ -36,6 +42,16 @@ import {
 } from './utils/folderAccess';
 import { analyzePhoto, computeDuplicateGroups } from './utils/analysis';
 import { classifyLibrary } from './utils/classifier';
+import {
+  DEFAULT_CHECK_CONFIG,
+  DEFAULT_CHECK_PARAMS,
+  DEFAULT_CHECK_TOGGLES,
+  normalizeCheckParams,
+  similarityPercentToHammingDistance,
+} from './utils/checkRules';
+import { DEFAULT_ENHANCE_OPTIONS } from './utils/enhance';
+import { analyzeFacesInPhoto, getFaceLandmarker } from './utils/faceAnalysis';
+import { computeQualityScore } from './utils/quality';
 import {
   formatCameraLabel,
   formatYearMonth,
@@ -63,6 +79,16 @@ const DEFAULT_FILTER: FilterState = {
 
 const THEME_STORAGE_KEY = 'lighttable_theme';
 const MODE_STORAGE_KEY = 'lighttable_mode';
+const CHECKS_STORAGE_KEY = 'lighttable_auto_checks';
+const CHECK_PARAMS_STORAGE_KEY = 'lighttable_auto_check_params';
+const ENHANCE_STORAGE_KEY = 'lighttable_enhance_options';
+const BEST_PICKS_STORAGE_KEY = 'lighttable_best_picks';
+
+const DEFAULT_BEST_PICKS: BestPicksOptions = {
+  enabled: true,
+  topPercent: 20,
+  diversify: true,
+};
 
 export default function App() {
   const { lang, setLang, t } = useLanguage();
@@ -72,6 +98,60 @@ export default function App() {
       return saved === 'expert' ? 'expert' : 'simple';
     } catch {
       return 'simple';
+    }
+  });
+  const [checkConfig, setCheckConfig] = useState<AutonomousCheckConfig>(() => {
+    let toggles = DEFAULT_CHECK_TOGGLES;
+    let params = DEFAULT_CHECK_PARAMS;
+    try {
+      const savedToggles = localStorage.getItem(CHECKS_STORAGE_KEY);
+      if (savedToggles) {
+        const parsed: unknown = JSON.parse(savedToggles);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          toggles = { ...DEFAULT_CHECK_TOGGLES, ...(parsed as Partial<AutonomousCheckToggles>) };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      const savedParams = localStorage.getItem(CHECK_PARAMS_STORAGE_KEY);
+      if (savedParams) {
+        const parsed: unknown = JSON.parse(savedParams);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          params = normalizeCheckParams({
+            ...DEFAULT_CHECK_PARAMS,
+            ...(parsed as Partial<AutonomousCheckParams>),
+          });
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return { toggles, params };
+  });
+  const [enhanceOptions, setEnhanceOptions] = useState<EnhanceOptions>(() => {
+    try {
+      const saved = localStorage.getItem(ENHANCE_STORAGE_KEY);
+      if (!saved) return DEFAULT_ENHANCE_OPTIONS;
+      const parsed: unknown = JSON.parse(saved);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return DEFAULT_ENHANCE_OPTIONS;
+      }
+      return { ...DEFAULT_ENHANCE_OPTIONS, ...(parsed as Partial<EnhanceOptions>) };
+    } catch {
+      return DEFAULT_ENHANCE_OPTIONS;
+    }
+  });
+  const [bestPicksOptions, setBestPicksOptions] = useState<BestPicksOptions>(() => {
+    try {
+      const saved = localStorage.getItem(BEST_PICKS_STORAGE_KEY);
+      if (!saved) return DEFAULT_BEST_PICKS;
+      const parsed: unknown = JSON.parse(saved);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return DEFAULT_BEST_PICKS;
+      return { ...DEFAULT_BEST_PICKS, ...(parsed as Partial<BestPicksOptions>) };
+    } catch {
+      return DEFAULT_BEST_PICKS;
     }
   });
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -90,7 +170,14 @@ export default function App() {
   const [density, setDensity] = useState<GridDensity>('medium');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [autonomousOverrides, setAutonomousOverrides] = useState<Record<string, AutonomousBucket>>({});
+  const [socialAiRecs, setSocialAiRecs] = useState<Record<string, SocialPhotoRecommendation>>({});
   const [loupePhotoId, setLoupePhotoId] = useState<string | null>(null);
+  const [loupeStartEnhanced, setLoupeStartEnhanced] = useState(false);
+  const [faceStatus, setFaceStatus] = useState<'idle' | 'loading' | 'scanning' | 'ready' | 'error'>('idle');
+  const [faceProgress, setFaceProgress] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
+  const [faceError, setFaceError] = useState<string | null>(null);
+  const [faceRetryNonce, setFaceRetryNonce] = useState(0);
+  const faceRunRef = useRef(0);
   const [autoCheck, setAutoCheck] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -130,6 +217,31 @@ export default function App() {
       // ignore
     }
   }, [appMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHECKS_STORAGE_KEY, JSON.stringify(checkConfig.toggles));
+      localStorage.setItem(CHECK_PARAMS_STORAGE_KEY, JSON.stringify(checkConfig.params));
+    } catch {
+      // ignore
+    }
+  }, [checkConfig]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ENHANCE_STORAGE_KEY, JSON.stringify(enhanceOptions));
+    } catch {
+      // ignore
+    }
+  }, [enhanceOptions]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BEST_PICKS_STORAGE_KEY, JSON.stringify(bestPicksOptions));
+    } catch {
+      // ignore
+    }
+  }, [bestPicksOptions]);
 
   // Revoke object URLs on unmount
   useEffect(() => {
@@ -228,9 +340,14 @@ export default function App() {
       setFilter(DEFAULT_FILTER);
       setSelectedIds(new Set());
       setAutonomousOverrides({});
+      setSocialAiRecs({});
       setLoupePhotoId(null);
       setActiveTab('library');
       setAutoCheck(false);
+      faceRunRef.current += 1;
+      setFaceStatus('idle');
+      setFaceProgress({ done: 0, total: 0 });
+      setFaceError(null);
       notify(tRef.current.toasts.loaded(items.length, displayFolder));
       runAnalysisQueue(items, runId);
     },
@@ -405,19 +522,64 @@ export default function App() {
     };
   }, [ingestNewLibrary, notify]);
 
-  // Duplicate & autonomous classification analysis
-  const duplicateData = useMemo(() => computeDuplicateGroups(photos, 8), [photos]);
+  // Duplicate & autonomous classification analysis (instant live recompute on threshold change)
+  const duplicateDistanceThreshold = useMemo(
+    () => similarityPercentToHammingDistance(checkConfig.params.similarityPercent),
+    [checkConfig.params.similarityPercent]
+  );
+  const duplicateData = useMemo(
+    () => computeDuplicateGroups(photos, duplicateDistanceThreshold),
+    [photos, duplicateDistanceThreshold]
+  );
   const classification = useMemo(
     () =>
       classifyLibrary(
         photos,
         duplicateData.exactGroups,
         duplicateData.similarGroups,
-        autonomousOverrides
+        autonomousOverrides,
+        checkConfig
       ),
-    [photos, duplicateData.exactGroups, duplicateData.similarGroups, autonomousOverrides]
+    [
+      photos,
+      duplicateData.exactGroups,
+      duplicateData.similarGroups,
+      autonomousOverrides,
+      checkConfig,
+    ]
   );
   const photosById = useMemo(() => new Map(photos.map((p) => [p.id, p])), [photos]);
+
+  const handleToggleAutoCheck = useCallback((key: keyof AutonomousCheckToggles) => {
+    setCheckConfig((prev) => ({
+      ...prev,
+      toggles: { ...prev.toggles, [key]: !prev.toggles[key] },
+    }));
+  }, []);
+
+  const handleUpdateCheckParam = useCallback((key: keyof AutonomousCheckParams, value: number) => {
+    setCheckConfig((prev) => ({
+      ...prev,
+      params: normalizeCheckParams({ ...prev.params, [key]: value }),
+    }));
+  }, []);
+
+  const handleResetCheckConfig = useCallback(() => {
+    setCheckConfig(DEFAULT_CHECK_CONFIG);
+  }, []);
+
+  const handleUpdateBestPicks = useCallback((patch: Partial<BestPicksOptions>) => {
+    setBestPicksOptions((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleUpdateEnhance = useCallback((patch: Partial<EnhanceOptions>) => {
+    setEnhanceOptions((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleOpenLoupe = useCallback((photoId: string, startEnhanced = false) => {
+    setLoupeStartEnhanced(startEnhanced);
+    setLoupePhotoId(photoId);
+  }, []);
 
   const handleOverrideBucket = useCallback(
     (photoId: string, bucket: AutonomousBucket | null) => {
@@ -435,6 +597,86 @@ export default function App() {
     () => photos.reduce((acc, p) => acc + (p.analyzed ? 0 : 1), 0),
     [photos]
   );
+
+  // Opt-in/autonomous local in-browser MediaPipe face, blink & smile pass
+  // Runs after base scan completes whenever closedEyes check is enabled.
+  useEffect(() => {
+    if (!checkConfig.toggles.closedEyes || !source || photos.length === 0 || analyzingCount > 0) {
+      return;
+    }
+
+    const pending = photos.filter((p) => p.supported && !p.decodeError && !p.face);
+    if (pending.length === 0) {
+      setFaceStatus((s) => (s === 'idle' || s === 'scanning' || s === 'loading' ? 'ready' : s));
+      return;
+    }
+
+    const runId = ++faceRunRef.current;
+    let cancelled = false;
+
+    const run = async () => {
+      setFaceError(null);
+      setFaceStatus('loading');
+      setFaceProgress({ done: 0, total: pending.length });
+
+      let landmarker;
+      try {
+        landmarker = await getFaceLandmarker();
+      } catch (err) {
+        if (cancelled || faceRunRef.current !== runId) return;
+        setFaceStatus('error');
+        setFaceError(err instanceof Error ? err.message : 'Model load failed');
+        return;
+      }
+
+      if (cancelled || faceRunRef.current !== runId) return;
+      setFaceStatus('scanning');
+
+      let done = 0;
+      for (const item of pending) {
+        if (cancelled || faceRunRef.current !== runId) return;
+        try {
+          const face = await analyzeFacesInPhoto(landmarker, item);
+          if (cancelled || faceRunRef.current !== runId) return;
+          if (face) {
+            setPhotos((prev) =>
+              prev.map((p) => {
+                if (p.id !== item.id) return p;
+                const nextPhoto = { ...p, face };
+                const quality = computeQualityScore(nextPhoto);
+                return quality
+                  ? { ...nextPhoto, qualityScore: quality.score, qualityBreakdown: quality.breakdown }
+                  : nextPhoto;
+              })
+            );
+          }
+        } catch {
+          // Skip individual image decode failure without aborting the batch
+        }
+        done += 1;
+        setFaceProgress({ done, total: pending.length });
+        // Yield briefly to keep UI responsive while running WASM/WebGL inference
+        await new Promise((r) => setTimeout(r, 0));
+      }
+
+      if (!cancelled && faceRunRef.current === runId) {
+        setFaceStatus('ready');
+      }
+    };
+
+    void run();
+
+    return () => {
+      cancelled = true;
+    };
+    // Only restart when folder changes, base scan finishes, toggle changes, or retry clicked
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkConfig.toggles.closedEyes, source?.fingerprint, analyzingCount, faceRetryNonce]);
+
+  const handleRetryFaceAnalysis = useCallback(() => {
+    setFaceError(null);
+    setFaceRetryNonce((n) => n + 1);
+  }, []);
 
   // Facets & counts
   const { counts, cameras, subfolders, extensions, yearMonths } = useMemo(() => {
@@ -461,8 +703,8 @@ export default function App() {
       if (p.status === 'keep') c.keep += 1;
       else if (p.status === 'reject') c.reject += 1;
       else c.unreviewed += 1;
-      if (p.sharpness !== undefined && p.sharpness < 38) c.soft += 1;
-      if (p.megapixels !== undefined && p.megapixels < 1.0) c.low_res += 1;
+      if (p.sharpness !== undefined && p.sharpness < checkConfig.params.blurMaxSharpness) c.soft += 1;
+      if (p.megapixels !== undefined && p.megapixels < checkConfig.params.minMegapixels) c.low_res += 1;
       if (!p.supported) c.unsupported += 1;
 
       const cam = formatCameraLabel(p);
@@ -480,7 +722,14 @@ export default function App() {
       extensions: Array.from(extMap.entries()).sort((a, b) => b[1] - a[1]),
       yearMonths: Array.from(ymMap.entries()).sort((a, b) => b[0].localeCompare(a[0])),
     };
-  }, [photos, duplicateData.exactIds.size, duplicateData.similarIds.size, t.unknownDate]);
+  }, [
+    photos,
+    duplicateData.exactIds.size,
+    duplicateData.similarIds.size,
+    checkConfig.params.blurMaxSharpness,
+    checkConfig.params.minMegapixels,
+    t.unknownDate,
+  ]);
 
   // Filtered & sorted photo list
   const visiblePhotos = useMemo(() => {
@@ -507,10 +756,14 @@ export default function App() {
           if (!duplicateData.similarIds.has(p.id)) return false;
           break;
         case 'soft':
-          if (p.sharpness === undefined || p.sharpness >= 38) return false;
+          if (p.sharpness === undefined || p.sharpness >= checkConfig.params.blurMaxSharpness) {
+            return false;
+          }
           break;
         case 'low_res':
-          if (p.megapixels === undefined || p.megapixels >= 1.0) return false;
+          if (p.megapixels === undefined || p.megapixels >= checkConfig.params.minMegapixels) {
+            return false;
+          }
           break;
         case 'unsupported':
           if (p.supported) return false;
@@ -552,6 +805,8 @@ export default function App() {
         }
         case 'sharpness':
           return ((a.sharpness ?? -1) - (b.sharpness ?? -1)) * dir;
+        case 'quality':
+          return ((a.qualityScore ?? -1) - (b.qualityScore ?? -1)) * dir;
         case 'status': {
           const rank: Record<PhotoStatus, number> = { keep: 2, unreviewed: 1, reject: 0 };
           return (rank[a.status] - rank[b.status]) * dir;
@@ -563,7 +818,15 @@ export default function App() {
     });
 
     return filtered;
-  }, [photos, filter, duplicateData.exactIds, duplicateData.similarIds, t.unknownDate]);
+  }, [
+    photos,
+    filter,
+    duplicateData.exactIds,
+    duplicateData.similarIds,
+    checkConfig.params.blurMaxSharpness,
+    checkConfig.params.minMegapixels,
+    t.unknownDate,
+  ]);
 
   const selectedPhotos = useMemo(
     () => photos.filter((p) => selectedIds.has(p.id)),
@@ -838,10 +1101,37 @@ export default function App() {
           byBucket={classification.byBucket}
           counts={classification.counts}
           sizes={classification.sizes}
+          exactGroups={duplicateData.exactGroups}
+          similarGroups={duplicateData.similarGroups}
+          checkConfig={checkConfig}
+          bestPicks={bestPicksOptions}
+          enhance={enhanceOptions}
+          faceStatus={faceStatus}
+          faceProgress={faceProgress}
+          faceError={faceError}
           isDragging={isDragging}
           onPickFolder={handleOpenFolder}
+          onToggleCheck={handleToggleAutoCheck}
+          onUpdateCheckParam={handleUpdateCheckParam}
+          onResetCheckConfig={handleResetCheckConfig}
+          onRetryFaceAnalysis={handleRetryFaceAnalysis}
+          onUpdateBestPicks={handleUpdateBestPicks}
+          onUpdateEnhance={handleUpdateEnhance}
           onOverrideBucket={handleOverrideBucket}
-          onOpenLoupe={(id) => setLoupePhotoId(id)}
+          onOpenLoupe={handleOpenLoupe}
+          socialAiRecs={socialAiRecs}
+          onSaveSocialAiRecs={(recs) => {
+            if (recs.length === 0) return;
+            setSocialAiRecs((prev) => {
+              const next = { ...prev };
+              for (const rec of recs) next[rec.photoId] = rec;
+              return next;
+            });
+          }}
+          onOpenExpertDuplicates={() => {
+            setAppMode('expert');
+            setActiveTab('duplicates');
+          }}
           onOpenExpert={() => setAppMode('expert')}
           onNotify={notify}
         />
@@ -923,6 +1213,7 @@ export default function App() {
                     <option value="name:desc">{t.toolbar.sortOptions.nameDesc}</option>
                     <option value="size:desc">{t.toolbar.sortOptions.largest}</option>
                     <option value="dimensions:desc">{t.toolbar.sortOptions.resolution}</option>
+                    <option value="quality:desc">{t.toolbar.sortOptions.quality}</option>
                     <option value="sharpness:desc">{t.toolbar.sortOptions.sharpest}</option>
                     <option value="sharpness:asc">{t.toolbar.sortOptions.softest}</option>
                   </select>
@@ -1061,6 +1352,10 @@ export default function App() {
                 photosById={photosById}
                 exactGroups={duplicateData.exactGroups}
                 similarGroups={duplicateData.similarGroups}
+                similarityPercent={checkConfig.params.similarityPercent}
+                onChangeSimilarityPercent={(val) =>
+                  handleUpdateCheckParam('similarityPercent', val)
+                }
                 analyzingCount={analyzingCount}
                 onSetStatus={handleSetStatus}
                 onBatchSetStatus={handleBatchSetStatus}
@@ -1100,7 +1395,12 @@ export default function App() {
           index={Math.max(0, loupeIndex)}
           total={loupeList.length}
           matchingDuplicates={matchingDuplicatesForLoupe}
-          onClose={() => setLoupePhotoId(null)}
+          enhanceOptions={enhanceOptions}
+          initialShowEnhanced={loupeStartEnhanced}
+          onClose={() => {
+            setLoupePhotoId(null);
+            setLoupeStartEnhanced(false);
+          }}
           onPrev={() => {
             if (loupeList.length < 2) return;
             const prevIdx = (loupeIndex - 1 + loupeList.length) % loupeList.length;
@@ -1114,6 +1414,12 @@ export default function App() {
           onSelectPhoto={(id) => setLoupePhotoId(id)}
           onSetStatus={handleSetStatus}
           onRotate={handleRotate}
+          onUpdateEnhance={handleUpdateEnhance}
+          savedSocialRec={socialAiRecs[activeLoupePhoto.id] ?? null}
+          onSaveSocialRec={(rec) =>
+            setSocialAiRecs((prev) => ({ ...prev, [rec.photoId]: rec }))
+          }
+          onNotify={notify}
         />
       )}
 

@@ -8,6 +8,8 @@ interface DuplicateViewProps {
   photosById: Map<string, PhotoItem>;
   exactGroups: DuplicateGroup[];
   similarGroups: DuplicateGroup[];
+  similarityPercent: number;
+  onChangeSimilarityPercent: (value: number) => void;
   analyzingCount: number;
   onSetStatus: (id: string, status: PhotoStatus) => void;
   onBatchSetStatus: (updates: Array<{ id: string; status: PhotoStatus }>) => void;
@@ -18,6 +20,8 @@ export function DuplicateView({
   photosById,
   exactGroups,
   similarGroups,
+  similarityPercent,
+  onChangeSimilarityPercent,
   analyzingCount,
   onSetStatus,
   onBatchSetStatus,
@@ -32,13 +36,23 @@ export function DuplicateView({
   const activeGroups = mode === 'exact' ? exactGroups : similarGroups;
   const totalReclaimable = exactGroups.reduce((acc, g) => acc + g.reclaimableSize, 0);
 
-  const handleResolveGroup = (group: DuplicateGroup, strategy: 'largest' | 'sharpest' | 'newest') => {
+  const handleResolveGroup = (
+    group: DuplicateGroup,
+    strategy: 'largest' | 'sharpest' | 'newest' | 'best'
+  ) => {
     const items = group.photoIds
       .map((id) => photosById.get(id))
       .filter((p): p is PhotoItem => Boolean(p));
     if (items.length < 2) return;
 
     const sorted = [...items].sort((a, b) => {
+      if (strategy === 'best') {
+        return (
+          (b.qualityScore ?? -1) - (a.qualityScore ?? -1) ||
+          (b.sharpness ?? -1) - (a.sharpness ?? -1) ||
+          b.size - a.size
+        );
+      }
       if (strategy === 'sharpest') {
         return (b.sharpness ?? -1) - (a.sharpness ?? -1) || b.size - a.size;
       }
@@ -113,6 +127,22 @@ export function DuplicateView({
             </button>
           </div>
 
+          <label className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-[#15171b] dark:text-zinc-300">
+            <span className="whitespace-nowrap">{t.duplicates.similarityThresholdLabel}</span>
+            <input
+              type="range"
+              min={50}
+              max={99}
+              step={1}
+              value={similarityPercent}
+              onChange={(e) => onChangeSimilarityPercent(Number(e.target.value))}
+              className="h-1.5 w-24 cursor-pointer appearance-none rounded-lg bg-zinc-300 accent-blue-500 dark:bg-zinc-700"
+            />
+            <span className="w-9 text-right font-mono font-medium text-zinc-900 dark:text-zinc-100 tabular-nums">
+              {similarityPercent}%
+            </span>
+          </label>
+
           {mode === 'exact' && exactGroups.length > 0 && (
             <button
               type="button"
@@ -153,8 +183,17 @@ export function DuplicateView({
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                      {t.duplicates.groupHeading(idx + 1, members.length, mode)}
+                    <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      <span>{t.duplicates.groupHeading(idx + 1, members.length, mode)}</span>
+                      {group.minSimilarityPercent !== undefined &&
+                        group.maxSimilarityPercent !== undefined && (
+                          <span className="font-mono text-[11px] font-medium text-blue-600 dark:text-blue-400 tabular-nums">
+                            {t.duplicates.similarityBadge(
+                              group.minSimilarityPercent,
+                              group.maxSimilarityPercent
+                            )}
+                          </span>
+                        )}
                     </h2>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
                       {t.duplicates.totalSize(formatBytes(group.totalSize))} ·{' '}
@@ -173,6 +212,13 @@ export function DuplicateView({
                       </button>
                     ) : (
                       <>
+                        <button
+                          type="button"
+                          onClick={() => handleResolveGroup(group, 'best')}
+                          className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          {t.duplicates.keepBest}
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleResolveGroup(group, 'sharpest')}
