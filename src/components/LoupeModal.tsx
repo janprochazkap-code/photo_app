@@ -362,7 +362,7 @@ export function LoupeModal({
           <div
             className={`flex min-h-0 flex-1 ${
               compareMode === 'stacked' && canEnhance && photo.supported && !photo.decodeError
-                ? 'flex-col items-center gap-4 overflow-y-auto p-4 md:p-6'
+                ? 'items-center justify-center overflow-hidden p-3 md:p-5'
                 : `items-center justify-center ${
                     zoomed ? 'overflow-auto p-6' : 'overflow-hidden p-4 md:p-8'
                   }`
@@ -370,17 +370,17 @@ export function LoupeModal({
           >
             {photo.supported && originalSrc && !photo.decodeError ? (
               compareMode === 'stacked' && canEnhance ? (
-                <div className="flex w-full max-w-4xl flex-col gap-4">
-                  <figure className="flex flex-col gap-1.5 overflow-hidden rounded-xl border border-zinc-800 bg-[#0d0f12] p-2.5">
-                    <figcaption className="flex items-center justify-between gap-2 px-1 text-[11px] font-medium text-zinc-300">
+                <div className="grid h-full max-h-full w-full grid-cols-1 gap-3 md:grid-cols-2">
+                  <figure className="flex min-h-0 flex-col gap-1.5 overflow-hidden rounded-xl border border-zinc-800 bg-[#0d0f12] p-2.5">
+                    <figcaption className="flex shrink-0 items-center justify-between gap-2 px-1 text-[11px] font-medium text-zinc-300">
                       <span>{t.loupe.beforeAfterOriginalLabel}</span>
                     </figcaption>
-                    <div className="flex max-h-[42vh] items-center justify-center overflow-hidden rounded-lg bg-black/50">
+                    <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-black/50">
                       <img
                         src={originalSrc}
                         alt={`${photo.name} (${t.loupe.beforeAfterBefore})`}
                         referrerPolicy="no-referrer"
-                        className="max-h-[42vh] w-auto max-w-full object-contain"
+                        className="max-h-full max-w-full object-contain"
                         style={
                           photo.rotation ? { transform: `rotate(${photo.rotation}deg)` } : undefined
                         }
@@ -388,16 +388,16 @@ export function LoupeModal({
                     </div>
                   </figure>
 
-                  <figure className="flex flex-col gap-1.5 overflow-hidden rounded-xl border border-emerald-500/40 bg-[#0d0f12] p-2.5">
-                    <figcaption className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-medium text-emerald-300">
+                  <figure className="flex min-h-0 flex-col gap-1.5 overflow-hidden rounded-xl border border-emerald-500/40 bg-[#0d0f12] p-2.5">
+                    <figcaption className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-1 text-[11px] font-medium text-emerald-300">
                       <span>{t.loupe.beforeAfterEnhancedLabel}</span>
                       {activeEditLabels.length > 0 && (
-                        <span className="font-normal text-zinc-400">
+                        <span className="truncate font-normal text-zinc-400">
                           {activeEditLabels.join(' · ')}
                         </span>
                       )}
                     </figcaption>
-                    <div className="flex max-h-[42vh] min-h-[120px] items-center justify-center overflow-hidden rounded-lg bg-black/50">
+                    <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-black/50">
                       {renderingEnhanced || !enhancedUrl ? (
                         <span className="text-xs text-zinc-400">{t.loupe.beforeAfterLoading}</span>
                       ) : (
@@ -405,7 +405,7 @@ export function LoupeModal({
                           src={enhancedUrl}
                           alt={`${photo.name} (${t.loupe.beforeAfterAfter})`}
                           referrerPolicy="no-referrer"
-                          className="max-h-[42vh] w-auto max-w-full object-contain"
+                          className="max-h-full max-w-full object-contain"
                           style={
                             photo.rotation
                               ? { transform: `rotate(${photo.rotation}deg)` }
