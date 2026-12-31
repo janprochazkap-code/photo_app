@@ -50,8 +50,10 @@ import {
 } from '../utils/exporter';
 import { selectBestPicksWithStats } from '../utils/quality';
 import { hasAnyEnhancement } from '../utils/enhance';
+import { PAID_AI_ENABLED } from '../utils/featureFlags';
+import heroContactSheet from '../assets/images/hero_contact_sheet_1798475303145.jpg';
 
-const HERO_IMAGE_PATH = '/src/assets/images/hero_contact_sheet_1798475303145.jpg';
+const HERO_IMAGE_PATH = heroContactSheet;
 
 const BUCKET_ACCENT: Record<AutonomousBucket, string> = {
   keep: 'text-emerald-700 dark:text-emerald-400',
@@ -218,7 +220,7 @@ export function AutonomousFlow({
   );
 
   const handleRunSocialAi = async () => {
-    if (socialAiLoading) return;
+    if (!PAID_AI_ENABLED || socialAiLoading) return;
     if (socialAiCandidates.length === 0) {
       setSocialAiError(t.autonomous.socialAiNoPhotos);
       return;
@@ -1049,14 +1051,16 @@ export function AutonomousFlow({
                     {t.autonomous.socialAiTitle}
                   </h2>
                   <span className="rounded border border-amber-500/40 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-                    {t.autonomous.paidBadge}
+                    {PAID_AI_ENABLED ? t.autonomous.paidBadge : t.autonomous.socialAiDisabledBadge}
                   </span>
                 </div>
                 <p className="max-w-[64ch] text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
                   {t.autonomous.socialAiDesc}
                 </p>
                 <p className="max-w-[64ch] text-[11px] text-zinc-500 dark:text-zinc-500">
-                  {t.autonomous.socialAiPrivacyNote}
+                  {PAID_AI_ENABLED
+                    ? t.autonomous.socialAiPrivacyNote
+                    : t.autonomous.socialAiDisabledNote}
                 </p>
                 {savedCaptionCount > 0 && (
                   <div className="mt-1 flex flex-wrap items-center gap-3">
@@ -1081,19 +1085,21 @@ export function AutonomousFlow({
               <div className="flex flex-col items-end gap-1 shrink-0">
                 <button
                   type="button"
-                  disabled={socialAiLoading || socialAiCandidates.length === 0}
+                  disabled={!PAID_AI_ENABLED || socialAiLoading || socialAiCandidates.length === 0}
                   onClick={() => void handleRunSocialAi()}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-blue-500 disabled:cursor-not-allowed disabled:bg-zinc-400 disabled:text-zinc-100 dark:disabled:bg-zinc-700 dark:disabled:text-zinc-400 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  {socialAiLoading
-                    ? t.autonomous.socialAiLoading
-                    : socialAiResult
-                      ? t.autonomous.socialAiRerun
-                      : t.autonomous.socialAiBtn(socialAiCandidates.length)}
+                  {!PAID_AI_ENABLED
+                    ? t.autonomous.socialAiDisabledBtn
+                    : socialAiLoading
+                      ? t.autonomous.socialAiLoading
+                      : socialAiResult
+                        ? t.autonomous.socialAiRerun
+                        : t.autonomous.socialAiBtn(socialAiCandidates.length)}
                 </button>
                 <span className="text-[11px] text-amber-700 dark:text-amber-400">
-                  {t.autonomous.socialAiPaidNote}
+                  {PAID_AI_ENABLED ? t.autonomous.socialAiPaidNote : t.autonomous.socialAiDisabledBadge}
                 </span>
               </div>
             </div>

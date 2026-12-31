@@ -161,6 +161,9 @@ interface Translations {
     socialAiScoreLabel: (score: number) => string;
     freeBadge: string;
     paidBadge: string;
+    socialAiDisabledBadge: string;
+    socialAiDisabledNote: string;
+    socialAiDisabledBtn: string;
     socialAiSavedCount: (count: number) => string;
     socialAiDownloadCaptions: string;
     socialAiDownloadedToast: (count: number) => string;
@@ -393,6 +396,8 @@ interface Translations {
     beforeAfterBefore: string;
     beforeAfterAfter: string;
     beforeAfterStacked: string;
+    beforeAfterSlider: string;
+    beforeAfterSliderHint: string;
     beforeAfterOriginalLabel: string;
     beforeAfterEnhancedLabel: string;
     beforeAfterLoading: string;
@@ -604,11 +609,15 @@ const cs: Translations = {
     socialAiAppliedToast: 'Navržené AI úpravy byly nastaveny pro ukládané kopie.',
     socialAiCopyCaption: 'Kopírovat popisek',
     socialAiCopiedToast: 'Popisek zkopírován do schránky.',
-    socialAiPreviewBeforeAfter: 'Před / Po (vedle sebe)',
+    socialAiPreviewBeforeAfter: 'Porovnat Před / Po',
     socialAiNoPhotos: 'Pro AI analýzu nejsou k dispozici žádné podporované fotky.',
     socialAiScoreLabel: (score) => `Sítě ${score}/100`,
     freeBadge: 'Zdarma · lokálně',
     paidBadge: 'Placená · Gemini API',
+    socialAiDisabledBadge: 'V této verzi vypnuto',
+    socialAiDisabledNote:
+      'Placená AI funkce (Gemini API) je pro toto vydání zablokovaná jak v prohlížeči, tak na serveru. Všechny lokální kontroly, pestrý výběr, porovnání Před / Po i úpravy fotek fungují 100 % zdarma.',
+    socialAiDisabledBtn: 'Placená AI vypnuta',
     socialAiSavedCount: (count) => `Uloženo ${count} AI popisků pro export`,
     socialAiDownloadCaptions: 'Stáhnout AI_popisky.txt',
     socialAiDownloadedToast: (count) => `Staženo ${count} AI popisků do souboru AI_popisky.txt.`,
@@ -874,10 +883,12 @@ const cs: Translations = {
     beforeAfterBefore: 'Originál',
     beforeAfterAfter: 'Vylepšeno',
     beforeAfterStacked: 'Vedle sebe',
+    beforeAfterSlider: 'Posuvník',
+    beforeAfterSliderHint: 'Přetáhněte posuvník pro porovnání originálu a lokální úpravy',
     beforeAfterOriginalLabel: 'Původní fotka (bez úprav)',
     beforeAfterEnhancedLabel: 'Po lokální úpravě (zdarma)',
     beforeAfterLoading: 'Počítám náhled…',
-    beforeAfterHint: 'E: přepnout Před / Po / Vedle sebe',
+    beforeAfterHint: 'E: přepnout Originál / Vylepšeno / Vedle sebe / Posuvník',
     faceSection: 'Obličeje (AI v prohlížeči)',
     faceCountLabel: 'Počet',
     eyesLabel: 'Oči',
@@ -1112,11 +1123,15 @@ const en: Translations = {
     socialAiAppliedToast: 'AI-suggested adjustments applied for saved copies.',
     socialAiCopyCaption: 'Copy caption',
     socialAiCopiedToast: 'Caption copied to clipboard.',
-    socialAiPreviewBeforeAfter: 'Before / After (side by side)',
+    socialAiPreviewBeforeAfter: 'Compare Before / After',
     socialAiNoPhotos: 'No supported photos are available for AI analysis.',
     socialAiScoreLabel: (score) => `Social ${score}/100`,
     freeBadge: 'Free · local',
     paidBadge: 'Paid · Gemini API',
+    socialAiDisabledBadge: 'Disabled in this release',
+    socialAiDisabledNote:
+      'The paid AI feature (Gemini API) is locked off in both the UI and server for this release. All local checks, diverse selection, Before/After comparison, and edits remain 100% free.',
+    socialAiDisabledBtn: 'Paid AI disabled',
     socialAiSavedCount: (count) => `${count} AI captions saved for export`,
     socialAiDownloadCaptions: 'Download AI_captions.txt',
     socialAiDownloadedToast: (count) => `Downloaded ${count} AI captions to AI_captions.txt.`,
@@ -1383,10 +1398,12 @@ const en: Translations = {
     beforeAfterBefore: 'Original',
     beforeAfterAfter: 'Enhanced',
     beforeAfterStacked: 'Side by side',
+    beforeAfterSlider: 'Slider',
+    beforeAfterSliderHint: 'Drag the slider to compare original and local edit',
     beforeAfterOriginalLabel: 'Original photo (untouched)',
     beforeAfterEnhancedLabel: 'After local edit (free)',
     beforeAfterLoading: 'Rendering preview…',
-    beforeAfterHint: 'E: toggle Before / After / Side by side',
+    beforeAfterHint: 'E: toggle Original / Enhanced / Side by side / Slider',
     faceSection: 'Faces (in-browser AI)',
     faceCountLabel: 'Count',
     eyesLabel: 'Eyes',

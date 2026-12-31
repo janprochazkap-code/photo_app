@@ -12,6 +12,7 @@ import {
   PanelRightOpen,
   Sparkles,
   Copy,
+  MoveHorizontal,
 } from 'lucide-react';
 import type {
   EnhanceOptions,
@@ -30,6 +31,7 @@ import {
 } from '../utils/format';
 import { hasAnyEnhancement, renderEnhancedPreviewUrl } from '../utils/enhance';
 import { requestSocialAiReview } from '../utils/socialAi';
+import { PAID_AI_ENABLED } from '../utils/featureFlags';
 import { getLocaleTag, useLanguage } from '../i18n';
 
 interface LoupeModalProps {
@@ -105,10 +107,14 @@ export function LoupeModal({
   const [zoomed, setZoomed] = useState(false);
   const [showInfo, setShowInfo] = useState(true);
   const canEnhance = photo.supported && !photo.decodeError && hasAnyEnhancement(enhanceOptions);
-  const [compareMode, setCompareMode] = useState<'before' | 'after' | 'stacked'>(
-    initialShowEnhanced && canEnhance ? 'stacked' : 'before'
+  const [compareMode, setCompareMode] = useState<'before' | 'after' | 'stacked' | 'slider'>(
+    initialShowEnhanced && canEnhance ? 'slider' : 'before'
   );
-  const wantsEnhanced = compareMode === 'after' || compareMode === 'stacked';
+  const [splitPercent, setSplitPercent] = useState(50);
+  const sliderBoxRef = useRef<HTMLDivElement | null>(null);
+  const isDraggingSliderRef = useRef(false);
+  const wantsEnhanced =
+    compareMode === 'after' || compareMode === 'stacked' || compareMode === 'slider';
   const [enhancedUrl, setEnhancedUrl] = useState<string | null>(null);
   const [renderingEnhanced, setRenderingEnhanced] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
@@ -128,13 +134,14 @@ export function LoupeModal({
 
   useEffect(() => {
     setZoomed(false);
+    setSplitPercent(50);
     setAiTip(savedSocialRec ?? null);
     setAiError(null);
     setAiLoading(false);
   }, [photo.id, savedSocialRec]);
 
   const handleRunSingleAi = async () => {
-    if (aiLoading || !photo.supported || photo.decodeError) return;
+    if (!PAID_AI_ENABLED || aiLoading || !photo.supported || photo.decodeError) return;
     setAiError(null);
     setAiLoading(true);
     try {
@@ -208,7 +215,13 @@ export function LoupeModal({
         onRotate(photo.id);
       } else if (e.key.toLowerCase() === 'e' && canEnhance) {
         setCompareMode((m) =>
-          m === 'before' ? 'after' : m === 'after' ? 'stacked' : 'before'
+          m === 'before'
+            ? 'after'
+            : m === 'after'
+              ? 'stacked'
+              : m === 'stacked'
+                ? 'slider'
+                : 'before'
         );
       } else if (e.key === ' ') {
         e.preventDefault();
@@ -243,6 +256,25 @@ export function LoupeModal({
         enhanceOptions.vibrance && t.autonomous.enhanceVibrance,
       ].filter((x): x is string => Boolean(x))
     : [];
+
+  const updateSplitFromClientPoint = (clientX: number, clientY: number) => {
+    const el = sliderBoxRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const rot = ((photo.rotation % 360) + 360) % 360;
+    let ratio: number;
+    if (rot === 90) {
+      ratio = (clientY - rect.top) / rect.height;
+    } else if (rot === 180) {
+      ratio = 1 - (clientX - rect.left) / rect.width;
+    } else if (rot === 270) {
+      ratio = 1 - (clientY - rect.top) / rect.height;
+    } else {
+      ratio = (clientX - rect.left) / rect.width;
+    }
+    setSplitPercent(Math.max(0, Math.min(100, ratio * 100)));
+  };
 
   return (
     <div
@@ -304,6 +336,19 @@ export function LoupeModal({
               >
                 {t.loupe.beforeAfterStacked}
               </button>
+              <button
+                type="button"
+                onClick={() => setCompareMode('slider')}
+                className={`rounded-md px-2.5 py-1 transition-colors cursor-pointer ${
+                  compareMode === 'slider'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                {renderingEnhanced && compareMode === 'slider'
+                  ? t.loupe.beforeAfterLoading
+                  : t.loupe.beforeAfterSlider}
+              </button>
             </div>
           )}
           {photo.supported && (
@@ -361,15 +406,112 @@ export function LoupeModal({
         <div className="relative flex min-h-0 flex-1 flex-col bg-[#08090b]">
           <div
             className={`flex min-h-0 flex-1 ${
-              compareMode === 'stacked' && canEnhance && photo.supported && !photo.decodeError
-                ? 'items-center justify-center overflow-hidden p-3 md:p-5'
+              (compareMode === 'stacked' || compareMode === 'slider') &&
+              canEnhance &&
+              photo.supported &&
+              !photo.decodeError
+                ? 'flex-col items-center justify-center overflow-hidden p-3 md:p-5'
                 : `items-center justify-center ${
                     zoomed ? 'overflow-auto p-6' : 'overflow-hidden p-4 md:p-8'
                   }`
             }`}
           >
             {photo.supported && originalSrc && !photo.decodeError ? (
-              compareMode === 'stacked' && canEnhance ? (
+              compareMode === 'slider' && canEnhance ? (
+                <div className="flex h-full max-h-full w-full flex-col items-center justify-center gap-2.5">
+                  {renderingEnhanced || !enhancedUrl ? (
+                    <div className="flex flex-1 items-center justify-center text-xs text-zinc-400">
+                      {t.loupe.beforeAfterLoading}
+                    </div>
+                  ) : (
+                    <div className="relative flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden">
+                      <div
+                        ref={sliderBoxRef}
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          isDraggingSliderRef.current = true;
+                          e.currentTarget.setPointerCapture(e.pointerId);
+                          updateSplitFromClientPoint(e.clientX, e.clientY);
+                        }}
+                        onPointerMove={(e) => {
+                          if (!isDraggingSliderRef.current) return;
+                          updateSplitFromClientPoint(e.clientX, e.clientY);
+                        }}
+                        onPointerUp={(e) => {
+                          isDraggingSliderRef.current = false;
+                          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                            e.currentTarget.releasePointerCapture(e.pointerId);
+                          }
+                        }}
+                        onPointerCancel={() => {
+                          isDraggingSliderRef.current = false;
+                        }}
+                        className="relative inline-flex max-h-full max-w-full cursor-ew-resize touch-none select-none overflow-hidden rounded-lg border border-zinc-800 bg-black/60"
+                        style={
+                          photo.rotation
+                            ? { transform: `rotate(${photo.rotation}deg)` }
+                            : undefined
+                        }
+                      >
+                        <img
+                          src={enhancedUrl}
+                          alt={`${photo.name} (${t.loupe.beforeAfterAfter})`}
+                          draggable={false}
+                          referrerPolicy="no-referrer"
+                          className="block max-h-[70vh] max-w-full w-auto h-auto pointer-events-none select-none"
+                        />
+                        <img
+                          src={originalSrc}
+                          alt={`${photo.name} (${t.loupe.beforeAfterBefore})`}
+                          draggable={false}
+                          referrerPolicy="no-referrer"
+                          className="absolute inset-0 h-full w-full object-contain pointer-events-none select-none"
+                          style={{
+                            clipPath: `inset(0 ${Math.max(0, 100 - splitPercent)}% 0 0)`,
+                          }}
+                        />
+
+                        {/* Divider line & draggable grip handle */}
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute top-0 bottom-0 w-0.5 -translate-x-1/2 bg-white/95 shadow-[0_0_8px_rgba(0,0,0,0.85)]"
+                          style={{ left: `${splitPercent}%` }}
+                        >
+                          <div className="absolute top-1/2 left-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/90 bg-zinc-950/85 text-white shadow-lg">
+                            <MoveHorizontal className="h-4 w-4" aria-hidden="true" />
+                          </div>
+                        </div>
+
+                        <span className="pointer-events-none absolute top-2.5 left-2.5 rounded bg-black/70 px-2 py-0.5 text-[11px] font-medium text-zinc-100">
+                          {t.loupe.beforeAfterBefore}
+                        </span>
+                        <span className="pointer-events-none absolute top-2.5 right-2.5 rounded bg-emerald-950/85 px-2 py-0.5 text-[11px] font-medium text-emerald-300 border border-emerald-500/40">
+                          {t.loupe.beforeAfterAfter}
+                        </span>
+
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={Math.round(splitPercent)}
+                          onChange={(e) => setSplitPercent(Number(e.target.value))}
+                          aria-label={t.loupe.beforeAfterSliderHint}
+                          className="sr-only"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[11px] text-zinc-400">
+                    <span>{t.loupe.beforeAfterSliderHint}</span>
+                    {activeEditLabels.length > 0 && (
+                      <span className="text-emerald-300/90">
+                        {activeEditLabels.join(' · ')}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ) : compareMode === 'stacked' && canEnhance ? (
                 <div className="grid h-full max-h-full w-full grid-cols-1 gap-3 md:grid-cols-2">
                   <figure className="flex min-h-0 flex-col gap-1.5 overflow-hidden rounded-xl border border-zinc-800 bg-[#0d0f12] p-2.5">
                     <figcaption className="flex shrink-0 items-center justify-between gap-2 px-1 text-[11px] font-medium text-zinc-300">
@@ -652,26 +794,37 @@ export function LoupeModal({
               </div>
             )}
 
-            {photo.supported && !photo.decodeError && photo.file.type !== 'image/svg+xml' && (
-              <div className="flex flex-col gap-2.5 border-t border-zinc-800/80 pt-4">
-                <p className="text-xs font-medium text-zinc-400">{t.loupe.socialAiSection}</p>
-                <button
-                  type="button"
-                  disabled={aiLoading}
-                  onClick={() => void handleRunSingleAi()}
-                  className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50 cursor-pointer"
-                >
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  {aiLoading ? t.loupe.socialAiLoading : t.loupe.socialAiBtn}
-                </button>
-                <p className="text-[11px] leading-snug text-amber-400/90">
-                  {t.loupe.socialAiPaidNote}
-                </p>
-                {aiError && (
-                  <p className="rounded border border-rose-500/40 bg-rose-950/40 px-2.5 py-2 text-[11px] text-rose-300">
-                    {aiError}
-                  </p>
-                )}
+            {photo.supported &&
+              !photo.decodeError &&
+              photo.file.type !== 'image/svg+xml' &&
+              (PAID_AI_ENABLED || aiTip) && (
+                <div className="flex flex-col gap-2.5 border-t border-zinc-800/80 pt-4">
+                  <p className="text-xs font-medium text-zinc-400">{t.loupe.socialAiSection}</p>
+                  {PAID_AI_ENABLED ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={aiLoading}
+                        onClick={() => void handleRunSingleAi()}
+                        className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                        {aiLoading ? t.loupe.socialAiLoading : t.loupe.socialAiBtn}
+                      </button>
+                      <p className="text-[11px] leading-snug text-amber-400/90">
+                        {t.loupe.socialAiPaidNote}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-[11px] leading-snug text-zinc-500">
+                      {t.autonomous.socialAiDisabledBadge}
+                    </p>
+                  )}
+                  {aiError && (
+                    <p className="rounded border border-rose-500/40 bg-rose-950/40 px-2.5 py-2 text-[11px] text-rose-300">
+                      {aiError}
+                    </p>
+                  )}
                 {aiTip && (
                   <div className="flex flex-col gap-2 rounded-lg border border-zinc-800 bg-[#0d0f12] p-3 text-[11px]">
                     <div className="flex items-center justify-between gap-2">
@@ -719,7 +872,7 @@ export function LoupeModal({
                         type="button"
                         onClick={() => {
                           onUpdateEnhance(aiTip.suggestedEnhance);
-                          setCompareMode('stacked');
+                          setCompareMode('slider');
                           onNotify?.(t.autonomous.socialAiAppliedToast);
                         }}
                         className="rounded-md bg-zinc-200 px-2.5 py-1.5 text-[11px] font-medium text-zinc-950 hover:bg-white cursor-pointer"

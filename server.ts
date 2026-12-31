@@ -68,6 +68,8 @@ function extractApiErrorMessage(err: unknown, lang: 'cs' | 'en'): { status: numb
   };
 }
 
+const PAID_AI_ENABLED = process.env.ENABLE_PAID_AI === 'true';
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '18mb' }));
@@ -75,6 +77,16 @@ async function startServer() {
   app.post('/api/ai/social-review', async (req, res) => {
     const body = (req.body ?? {}) as SocialReviewRequestBody;
     const lang: 'cs' | 'en' = body.lang === 'en' ? 'en' : 'cs';
+
+    if (!PAID_AI_ENABLED) {
+      res.status(403).json({
+        error:
+          lang === 'cs'
+            ? 'Placená AI funkce je v této verzi vypnutá.'
+            : 'The paid AI feature is disabled in this release.',
+      });
+      return;
+    }
 
     const ai = getAiClient();
     if (!ai) {

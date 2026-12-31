@@ -1,5 +1,6 @@
 import type { PhotoItem, SocialReviewResult } from '../types';
 import type { Language } from '../i18n';
+import { PAID_AI_ENABLED } from './featureFlags';
 
 const MAX_AI_PREVIEW_EDGE = 640;
 const AI_JPEG_QUALITY = 0.78;
@@ -93,6 +94,13 @@ export async function requestSocialAiReview(
   photos: PhotoItem[],
   lang: Language
 ): Promise<SocialReviewResult> {
+  if (!PAID_AI_ENABLED) {
+    throw new Error(
+      lang === 'cs'
+        ? 'Placená AI funkce je v této verzi vypnutá.'
+        : 'The paid AI feature is disabled in this release.'
+    );
+  }
   const candidates = photos
     .filter((p) => p.supported && !p.decodeError && p.file.type !== 'image/svg+xml')
     .slice(0, MAX_AI_BATCH_PHOTOS);

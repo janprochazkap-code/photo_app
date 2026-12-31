@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { FolderOpen, Files, Upload } from 'lucide-react';
 import { isLikelyIframe, supportsDirectoryPicker } from '../utils/folderAccess';
 import { useLanguage } from '../i18n';
+import heroContactSheet from '../assets/images/hero_contact_sheet_1798475303145.jpg';
 
 interface WelcomeViewProps {
   onOpenFolder: () => void;
@@ -9,7 +10,7 @@ interface WelcomeViewProps {
   isDragging: boolean;
 }
 
-const HERO_IMAGE_PATH = '/src/assets/images/hero_contact_sheet_1798475303145.jpg';
+const HERO_IMAGE_PATH = heroContactSheet;
 
 export function WelcomeView({ onOpenFolder, onSelectFiles, isDragging }: WelcomeViewProps) {
   const { t } = useLanguage();
