@@ -1,11 +1,11 @@
-import type { EnhanceOptions, PhotoItem } from '../types';
+import type { EnhanceOptions, HistogramData, PhotoItem } from '../types';
 
 export const DEFAULT_ENHANCE_OPTIONS: EnhanceOptions = {
   autoLevels: true,
   autoWhiteBalance: true,
   shadowLift: true,
   unsharpMask: true,
-  vibrance: false,
+  vibrance: true,
   scope: 'kept_best',
 };
 
@@ -284,15 +284,146 @@ export async function enhancePhotoBlob(
   }
 }
 
+export interface PreviewImageMetrics {
+  histogram: HistogramData;
+  brightness: number;
+  shadowClip: number;
+  highlightClip: number;
+  contrastSpread: number;
+  meanSaturation: number;
+  sharpness: number;
+}
+
 /**
- * Generates a fast downscaled enhanced preview Object URL for Before/After comparison in Loupe.
+ * Computes normalized 32-bin RGB+L histogram and key exposure/color/sharpness metrics
+ * directly from a 2D canvas so Before and After previews can be compared apples-to-apples.
+ */
+export function computeCanvasMetrics(canvas: HTMLCanvasElement): PreviewImageMetrics {
+  const w = canvas.width;
+  const h = canvas.height;
+  const emptyBins = () => new Array<number>(32).fill(0);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx || w < 2 || h < 2) {
+    return {
+      histogram: { r: emptyBins(), g: emptyBins(), b: emptyBins(), l: emptyBins() },
+      brightness: 0,
+      shadowClip: 0,
+      highlightClip: 0,
+      contrastSpread: 0,
+      meanSaturation: 0,
+      sharpness: 0,
+    };
+  }
+
+  const data = ctx.getImageData(0, 0, w, h).data;
+  const totalPixels = w * h;
+  const binsR = new Float64Array(32);
+  const binsG = new Float64Array(32);
+  const binsB = new Float64Array(32);
+  const binsL = new Float64Array(32);
+  const lumHist = new Uint32Array(256);
+
+  let sumLum = 0;
+  let sumSat = 0;
+  let shadowClipCount = 0;
+  let highlightClipCount = 0;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    const lumByte = clampByte(lum);
+
+    binsR[r >> 3] += 1;
+    binsG[g >> 3] += 1;
+    binsB[b >> 3] += 1;
+    binsL[lumByte >> 3] += 1;
+    lumHist[lumByte] += 1;
+
+    sumLum += lum;
+    if (lumByte <= 4) shadowClipCount += 1;
+    if (lumByte >= 251) highlightClipCount += 1;
+
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    sumSat += maxC > 0 ? (maxC - minC) / maxC : 0;
+  }
+
+  let maxBin = 1;
+  for (let i = 0; i < 32; i += 1) {
+    if (binsR[i] > maxBin) maxBin = binsR[i];
+    if (binsG[i] > maxBin) maxBin = binsG[i];
+    if (binsB[i] > maxBin) maxBin = binsB[i];
+    if (binsL[i] > maxBin) maxBin = binsL[i];
+  }
+
+  const normalize = (bins: Float64Array): number[] =>
+    Array.from(bins, (v) => Number((v / maxBin).toFixed(4)));
+
+  const p5 = findPercentile(lumHist, totalPixels, 0.05);
+  const p95 = findPercentile(lumHist, totalPixels, 0.95);
+
+  // Sampled Laplacian variance (subsampled stride for speed on large previews)
+  const step = Math.max(1, Math.floor(Math.max(w, h) / 280));
+  let lapSum = 0;
+  let lapSqSum = 0;
+  let lapCount = 0;
+  const lumAt = (x: number, y: number): number => {
+    const idx = (y * w + x) * 4;
+    return 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+  };
+  for (let y = step; y < h - step; y += step) {
+    for (let x = step; x < w - step; x += step) {
+      const lap =
+        lumAt(x - step, y) +
+        lumAt(x + step, y) +
+        lumAt(x, y - step) +
+        lumAt(x, y + step) -
+        4 * lumAt(x, y);
+      lapSum += lap;
+      lapSqSum += lap * lap;
+      lapCount += 1;
+    }
+  }
+  let sharpness = 0;
+  if (lapCount > 0) {
+    const mean = lapSum / lapCount;
+    const variance = Math.max(0, lapSqSum / lapCount - mean * mean);
+    // Smooth logarithmic mapping into 0..100 for readable relative deltas
+    sharpness = Math.max(0, Math.min(100, Math.round((Math.log1p(variance) / Math.log1p(900)) * 100)));
+  }
+
+  return {
+    histogram: {
+      r: normalize(binsR),
+      g: normalize(binsG),
+      b: normalize(binsB),
+      l: normalize(binsL),
+    },
+    brightness: Math.round(sumLum / totalPixels),
+    shadowClip: Number(((shadowClipCount / totalPixels) * 100).toFixed(1)),
+    highlightClip: Number(((highlightClipCount / totalPixels) * 100).toFixed(1)),
+    contrastSpread: Math.max(0, p95 - p5),
+    meanSaturation: Number(((sumSat / totalPixels) * 100).toFixed(1)),
+    sharpness,
+  };
+}
+
+/**
+ * Renders a downscaled enhanced preview Object URL along with matching Before/After
+ * histograms and image metrics computed on the exact same canvas.
  * Caller is responsible for revoking the returned URL when no longer needed.
  */
-export async function renderEnhancedPreviewUrl(
+export async function renderEnhancedPreviewWithMetrics(
   photo: PhotoItem,
   opts: EnhanceOptions,
   maxEdge = 1100
-): Promise<string | null> {
+): Promise<{
+  url: string;
+  beforeMetrics: PreviewImageMetrics;
+  afterMetrics: PreviewImageMetrics;
+} | null> {
   if (!photo.supported || photo.file.type === 'image/svg+xml' || !hasAnyEnhancement(opts)) {
     return null;
   }
@@ -311,13 +442,33 @@ export async function renderEnhancedPreviewUrl(
     if (!ctx) return null;
 
     ctx.drawImage(decoded.drawable, 0, 0, w, h);
+    const beforeMetrics = computeCanvasMetrics(canvas);
     applyEnhancementsToCanvas(canvas, opts);
+    const afterMetrics = computeCanvasMetrics(canvas);
 
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob((res) => resolve(res), 'image/jpeg', 0.9)
     );
-    return blob ? URL.createObjectURL(blob) : null;
+    if (!blob) return null;
+    return {
+      url: URL.createObjectURL(blob),
+      beforeMetrics,
+      afterMetrics,
+    };
   } finally {
     decoded.close();
   }
+}
+
+/**
+ * Generates a fast downscaled enhanced preview Object URL for Before/After comparison in Loupe.
+ * Caller is responsible for revoking the returned URL when no longer needed.
+ */
+export async function renderEnhancedPreviewUrl(
+  photo: PhotoItem,
+  opts: EnhanceOptions,
+  maxEdge = 1100
+): Promise<string | null> {
+  const result = await renderEnhancedPreviewWithMetrics(photo, opts, maxEdge);
+  return result ? result.url : null;
 }

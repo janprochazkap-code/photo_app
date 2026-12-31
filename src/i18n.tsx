@@ -129,6 +129,8 @@ interface Translations {
     bestPicksUpdatingFaceLoad: string;
     bestPicksUpdatingFaceScan: (done: number, total: number) => string;
     bestPicksTopLabel: string;
+    bestPicksCountOption: (count: number) => string;
+    bestPicksToDeleteNote: string;
     bestPicksEmpty: string;
     bestPicksScore: (score: number) => string;
     enhanceTitle: string;
@@ -171,6 +173,7 @@ interface Translations {
     saveToNewFolder: string;
     downloadZip: string;
     openExpert: string;
+    backToHome: string;
     checkAnotherFolder: string;
     writingProgress: (done: number, total: number) => string;
     sameFolderNotice: string;
@@ -208,7 +211,7 @@ interface Translations {
     doneZipSubtitle: (zipName: string, count: number) => string;
     doneOriginalsSafe: string;
     doneLogNote: string;
-    doneExtras: (bestCount: number, enhancedCount: number) => string;
+    doneExtras: (bestCount: number, enhancedCount: number, toBeDeletedCount?: number) => string;
     openExpertAfterDone: string;
     cap1Title: string;
     cap1Desc: string;
@@ -373,6 +376,13 @@ interface Translations {
     shortcutsHint: string;
     histogram: string;
     histogramAria: string;
+    histogramCompareTitle: string;
+    histogramBeforeLabel: string;
+    histogramAfterLabel: string;
+    metricContrast: string;
+    metricSaturation: string;
+    metricShadowClip: string;
+    metricHighlightClip: string;
     blackClip: (pct: number) => string;
     whiteClip: (pct: number) => string;
     fileSection: string;
@@ -513,7 +523,7 @@ const cs: Translations = {
     headline: 'Roztřiďte složku s fotkami bezpečně a bez zbytečné práce',
     lead: 'Vyberte složku na počítači. Aplikace ji otevře jen pro čtení, sama vyhledá duplicity, podobné série i rozmazané snímky a jedním kliknutím uloží přehledně roztříděné kopie do nové složky.',
     pickFolderBtn: 'Vybrat složku na PC',
-    readOnlyNote: '100% lokální běh · Zdrojová složka je jen pro čtení · Žádné mazání originálů',
+    readOnlyNote: 'Lokální zpracování fotek · Zdrojová složka je jen pro čtení · Žádné mazání originálů',
     dropNote: 'Složku můžete také přetáhnout přímo do tohoto okna.',
     iframeWriteNote:
       'Ve vloženém okně náhledu prohlížeč omezuje přímý zápis na disk – výsledek si stáhnete jako přehledně roztříděný ZIP. V samostatné kartě Chrome nebo Edge se uloží přímo do nové složky.',
@@ -534,7 +544,7 @@ const cs: Translations = {
     checkSmall: 'Malé obrázky a miniatury (< 1 MP nebo strana < 600 px)',
     checkResizedDups: 'Rozpoznat zmenšené / horší kopie jako duplicity',
     facePrivacyNote:
-      'Analýza obličejů běží lokálně v prohlížeči (žádné fotky se nikam neodesílají; při prvním spuštění se stáhne model ~4 MB do cache prohlížeče).',
+      'Analýza obličejů je volitelná (výchozí vypnutá). Po zapnutí běží lokálně v prohlížeči a žádné fotky se nikam neodesílají; při prvním spuštění se z externí CDN (jsDelivr / Google) stáhne model ~4 MB do cache prohlížeče.',
     faceLoadingModel: 'Načítám lokální AI model pro obličeje (~4 MB)…',
     faceScanningProgress: (done, total) => `Kontroluji obličeje a mrknutí: ${done} / ${total}`,
     faceReadySummary: (withFaces, closedCount) =>
@@ -578,7 +588,10 @@ const cs: Translations = {
       'Spouští se lokální kontrola obličejů — výběr se může po vyhodnocení ještě zpřesnit.',
     bestPicksUpdatingFaceScan: (done, total) =>
       `Probíhá lokální kontrola obličejů (${done}/${total}) — pořadí se může po dokončení ještě změnit.`,
-    bestPicksTopLabel: 'Rozsah výběru',
+    bestPicksTopLabel: 'Počet / rozsah výběru',
+    bestPicksCountOption: (count) => `Nejlepších ${count}`,
+    bestPicksToDeleteNote:
+      'Originály na disku se nikdy automaticky nemažou. Pouze u vybraných nejlepších fotek se nedotčený originál zkopíruje do výstupní složky „To be deleted/“, a to až po úspěšném uložení jejich vylepšených kopií.',
     bestPicksEmpty: 'Žádné ostré fotky pro nejlepší výběr.',
     bestPicksScore: (score) => `Skóre ${score}/100`,
     enhanceTitle: 'Automatické vylepšení kopií (100% lokálně v prohlížeči)',
@@ -625,6 +638,7 @@ const cs: Translations = {
     saveToNewFolder: 'Uložit výsledek do nové složky',
     downloadZip: 'Stáhnout jako ZIP',
     openExpert: 'Otevřít expertní režim',
+    backToHome: 'Zpět na hlavní stránku',
     checkAnotherFolder: 'Zkontrolovat jinou složku',
     writingProgress: (done, total) => `Ukládám kopie: ${done} / ${total}`,
     sameFolderNotice:
@@ -663,10 +677,11 @@ const cs: Translations = {
       `Byl stažen archiv ${zipName} obsahující ${pluralFiles(count, 'cs')}.`,
     doneOriginalsSafe: 'Vaše původní složka zůstala zcela beze změny.',
     doneLogNote: 'Uvnitř složky najdete také soubory protokol_zmen.csv a protokol_zmen.json s důvodem zařazení každé fotky.',
-    doneExtras: (bestCount, enhancedCount) => {
+    doneExtras: (bestCount, enhancedCount, toBeDeletedCount = 0) => {
       const parts: string[] = [];
       if (bestCount > 0) parts.push(`Nejlepsi_vyber/: ${pluralPhotos(bestCount, 'cs')}`);
       if (enhancedCount > 0) parts.push(`vylepšených kopií: ${enhancedCount}`);
+      if (toBeDeletedCount > 0) parts.push(`To be deleted/: ${pluralPhotos(toBeDeletedCount, 'cs')}`);
       return parts.join(' · ');
     },
     openExpertAfterDone: 'Prohlédnout v expertním režimu',
@@ -683,7 +698,7 @@ const cs: Translations = {
   welcome: {
     kicker: 'Lokální pracovní plocha · Originály zůstávají beze změny',
     headline: 'Zkontrolujte a roztřiďte lokální složku s fotkami',
-    lead: 'Vyberte složku s kopiemi fotek a prohlížejte je na jednom místě. Vše běží lokálně v prohlížeči – žádné soubory se nikam nenahrávají a původní snímky se nikdy nepřepisují ani nemažou.',
+    lead: 'Vyberte složku s kopiemi fotek a prohlížejte je na jednom místě. Zpracování fotek běží lokálně v prohlížeči – žádné soubory se nikam nenahrávají a původní snímky se nikdy nepřepisují ani nemažou. Volitelná kontrola obličejů je výchozí vypnutá.',
     chooseFolder: 'Vybrat složku',
     selectPhotos: 'Vybrat fotky',
     dropHint: 'Složku můžete také přetáhnout kamkoli do okna prohlížeče.',
@@ -860,6 +875,13 @@ const cs: Translations = {
     shortcutsHint: '←/→ posun · Mezerník zoom · R otočit · Esc zavřít',
     histogram: 'Histogram',
     histogramAria: 'Histogram RGB a jasu',
+    histogramCompareTitle: 'Porovnání histogramu a metrik',
+    histogramBeforeLabel: 'Před (originál)',
+    histogramAfterLabel: 'Po (lokální úprava)',
+    metricContrast: 'Kontrast (p95−p5)',
+    metricSaturation: 'Sytost',
+    metricShadowClip: 'Černé ořezy',
+    metricHighlightClip: 'Bílé ořezy',
     blackClip: (pct) => `Černé ořezy ${pct}%`,
     whiteClip: (pct) => `Bílé ořezy ${pct}%`,
     fileSection: 'Soubor',
@@ -1027,7 +1049,7 @@ const en: Translations = {
     headline: 'Organize a photo folder safely with minimal effort',
     lead: 'Pick a folder on your PC. The app opens it strictly read-only, finds duplicates, burst shots, and blurry photos automatically, and saves organized copies to a new folder in one click.',
     pickFolderBtn: 'Choose Folder on PC',
-    readOnlyNote: '100% local · Source folder is read-only · Originals are never deleted',
+    readOnlyNote: 'Local photo processing · Source folder is read-only · Originals are never deleted',
     dropNote: 'You can also drag and drop a folder directly onto this window.',
     iframeWriteNote:
       'Embedded previews limit direct disk writing—results download as an organized ZIP. Opening in its own Chrome or Edge tab saves directly to a new folder.',
@@ -1048,7 +1070,7 @@ const en: Translations = {
     checkSmall: 'Small images and thumbnails (< 1 MP or edge < 600 px)',
     checkResizedDups: 'Treat resized / lower-quality copies as duplicates',
     facePrivacyNote:
-      'Face analysis runs locally in your browser (no photos are uploaded; ~4 MB model weights cache on first run).',
+      'Face analysis is opt-in (off by default). When enabled, it runs locally in your browser with no photo uploads; on first run ~4 MB model weights download from external CDN (jsDelivr / Google) into browser cache.',
     faceLoadingModel: 'Loading local face AI model (~4 MB)…',
     faceScanningProgress: (done, total) => `Checking faces & blinks: ${done} / ${total}`,
     faceReadySummary: (withFaces, closedCount) =>
@@ -1092,7 +1114,10 @@ const en: Translations = {
       'Starting local face analysis — picks may still adjust once completed.',
     bestPicksUpdatingFaceScan: (done, total) =>
       `Running local face analysis (${done}/${total}) — ranking may still shift until finished.`,
-    bestPicksTopLabel: 'Selection size',
+    bestPicksTopLabel: 'Selection count / range',
+    bestPicksCountOption: (count) => `Top ${count} photos`,
+    bestPicksToDeleteNote:
+      'Originals on disk are never deleted automatically. Only for selected best picks is an untouched original copied into output folder “To be deleted/”, and only after its enhanced copy is saved.',
     bestPicksEmpty: 'No sharp photos available for best picks yet.',
     bestPicksScore: (score) => `Score ${score}/100`,
     enhanceTitle: 'Automatic copy enhancement (100% local in browser)',
@@ -1139,6 +1164,7 @@ const en: Translations = {
     saveToNewFolder: 'Save result to new folder',
     downloadZip: 'Download as ZIP',
     openExpert: 'Open expert mode',
+    backToHome: 'Back to home',
     checkAnotherFolder: 'Check another folder',
     writingProgress: (done, total) => `Saving copies: ${done} / ${total}`,
     sameFolderNotice:
@@ -1177,10 +1203,11 @@ const en: Translations = {
       `Downloaded archive ${zipName} containing ${pluralFiles(count, 'en')}.`,
     doneOriginalsSafe: 'Your original source folder was left completely unchanged.',
     doneLogNote: 'The output includes change_log.csv and change_log.json explaining every decision.',
-    doneExtras: (bestCount, enhancedCount) => {
+    doneExtras: (bestCount, enhancedCount, toBeDeletedCount = 0) => {
       const parts: string[] = [];
       if (bestCount > 0) parts.push(`Best_picks/: ${pluralPhotos(bestCount, 'en')}`);
       if (enhancedCount > 0) parts.push(`enhanced copies: ${enhancedCount}`);
+      if (toBeDeletedCount > 0) parts.push(`To be deleted/: ${pluralPhotos(toBeDeletedCount, 'en')}`);
       return parts.join(' · ');
     },
     openExpertAfterDone: 'Inspect in expert mode',
@@ -1197,7 +1224,7 @@ const en: Translations = {
   welcome: {
     kicker: 'Local browser workspace · Originals stay untouched',
     headline: 'Check and organize a local photo folder',
-    lead: 'Select a folder of photo copies to inspect them in one place. Everything runs locally inside your browser tab—no files are uploaded, and your original images are never overwritten or deleted.',
+    lead: 'Select a folder of photo copies to inspect them in one place. Photo processing runs locally inside your browser tab—no files are uploaded, and your original images are never overwritten or deleted. Optional face detection is off by default.',
     chooseFolder: 'Choose Folder',
     selectPhotos: 'Select Photos',
     dropHint: 'Drag and drop a folder anywhere on this window to load it recursively.',
@@ -1375,6 +1402,13 @@ const en: Translations = {
     shortcutsHint: '←/→ navigate · Space zoom · R rotate · Esc close',
     histogram: 'Histogram',
     histogramAria: 'RGB and luminance histogram',
+    histogramCompareTitle: 'Histogram & metrics comparison',
+    histogramBeforeLabel: 'Before (original)',
+    histogramAfterLabel: 'After (local edit)',
+    metricContrast: 'Contrast (p95−p5)',
+    metricSaturation: 'Saturation',
+    metricShadowClip: 'Black clip',
+    metricHighlightClip: 'White clip',
     blackClip: (pct) => `Black clip ${pct}%`,
     whiteClip: (pct) => `White clip ${pct}%`,
     fileSection: 'File',

@@ -65,6 +65,7 @@ import { InspectionTable } from './components/InspectionTable';
 import { DuplicateView } from './components/DuplicateView';
 import { LoupeModal } from './components/LoupeModal';
 import { ExportView } from './components/ExportView';
+import { LegalFooter } from './components/LegalFooter';
 
 const DEFAULT_FILTER: FilterState = {
   collection: 'all',
@@ -79,14 +80,15 @@ const DEFAULT_FILTER: FilterState = {
 
 const THEME_STORAGE_KEY = 'lighttable_theme';
 const MODE_STORAGE_KEY = 'lighttable_mode';
-const CHECKS_STORAGE_KEY = 'lighttable_auto_checks';
+const CHECKS_STORAGE_KEY = 'lighttable_auto_checks_v2';
 const CHECK_PARAMS_STORAGE_KEY = 'lighttable_auto_check_params';
-const ENHANCE_STORAGE_KEY = 'lighttable_enhance_options';
-const BEST_PICKS_STORAGE_KEY = 'lighttable_best_picks';
+const ENHANCE_STORAGE_KEY = 'lighttable_enhance_options_v2';
+const BEST_PICKS_STORAGE_KEY = 'lighttable_best_picks_v2';
 
 const DEFAULT_BEST_PICKS: BestPicksOptions = {
   enabled: true,
   topPercent: 20,
+  fixedCount: 10,
   diversify: true,
 };
 
@@ -353,6 +355,28 @@ export default function App() {
     },
     [notify, runAnalysisQueue]
   );
+
+  const handleGoHome = useCallback(() => {
+    analysisRunRef.current += 1;
+    faceRunRef.current += 1;
+    for (const old of photosRef.current) {
+      if (old.previewUrl) URL.revokeObjectURL(old.previewUrl);
+    }
+    setSource(null);
+    setPhotos([]);
+    setFilter(DEFAULT_FILTER);
+    setSelectedIds(new Set());
+    setAutonomousOverrides({});
+    setSocialAiRecs({});
+    setLoupePhotoId(null);
+    setLoupeStartEnhanced(false);
+    setActiveTab('library');
+    setAutoCheck(false);
+    setFaceStatus('idle');
+    setFaceProgress({ done: 0, total: 0 });
+    setFaceError(null);
+    setAppMode('simple');
+  }, []);
 
   const rescanCurrentFolder = useCallback(
     async (silent = false) => {
@@ -988,9 +1012,8 @@ export default function App() {
         {/* Zone 1: single wordmark element */}
         <button
           type="button"
-          onClick={() => {
-            if (appMode === 'expert' && source) setActiveTab('library');
-          }}
+          onClick={handleGoHome}
+          title={source ? t.autonomous.backToHome : undefined}
           className="font-display text-lg font-semibold tracking-tight text-zinc-950 dark:text-zinc-50 whitespace-nowrap shrink-0 cursor-pointer"
         >
           Lighttable
@@ -1133,6 +1156,7 @@ export default function App() {
             setActiveTab('duplicates');
           }}
           onOpenExpert={() => setAppMode('expert')}
+          onGoHome={handleGoHome}
           onNotify={notify}
         />
       ) : (
@@ -1376,6 +1400,8 @@ export default function App() {
           </main>
         </div>
       )}
+
+      <LegalFooter onNotify={notify} />
 
       {/* Full-window drag overlay */}
       {isDragging && source && (

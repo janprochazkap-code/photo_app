@@ -29,7 +29,11 @@ import {
   getEffectiveTimestamp,
   getSharpnessLabel,
 } from '../utils/format';
-import { hasAnyEnhancement, renderEnhancedPreviewUrl } from '../utils/enhance';
+import {
+  hasAnyEnhancement,
+  renderEnhancedPreviewWithMetrics,
+  type PreviewImageMetrics,
+} from '../utils/enhance';
 import { requestSocialAiReview } from '../utils/socialAi';
 import { PAID_AI_ENABLED } from '../utils/featureFlags';
 import { getLocaleTag, useLanguage } from '../i18n';
@@ -116,6 +120,10 @@ export function LoupeModal({
   const wantsEnhanced =
     compareMode === 'after' || compareMode === 'stacked' || compareMode === 'slider';
   const [enhancedUrl, setEnhancedUrl] = useState<string | null>(null);
+  const [previewMetrics, setPreviewMetrics] = useState<{
+    before: PreviewImageMetrics;
+    after: PreviewImageMetrics;
+  } | null>(null);
   const [renderingEnhanced, setRenderingEnhanced] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -158,29 +166,33 @@ export function LoupeModal({
     }
   };
 
-  // Compute live canvas-enhanced preview on demand when viewing After or Stacked
+  // Compute live canvas-enhanced preview + matched Before/After histograms on demand
   useEffect(() => {
     if (!wantsEnhanced || !canEnhance) {
       setEnhancedUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return null;
       });
+      setPreviewMetrics(null);
       setRenderingEnhanced(false);
       return;
     }
 
     let cancelled = false;
     setRenderingEnhanced(true);
-    void renderEnhancedPreviewUrl(photo, enhanceOptions, 1200)
-      .then((url) => {
+    void renderEnhancedPreviewWithMetrics(photo, enhanceOptions, 1200)
+      .then((res) => {
         if (cancelled) {
-          if (url) URL.revokeObjectURL(url);
+          if (res?.url) URL.revokeObjectURL(res.url);
           return;
         }
         setEnhancedUrl((prev) => {
           if (prev) URL.revokeObjectURL(prev);
-          return url;
+          return res ? res.url : null;
         });
+        setPreviewMetrics(
+          res ? { before: res.beforeMetrics, after: res.afterMetrics } : null
+        );
       })
       .catch(() => {
         if (!cancelled) {
@@ -188,6 +200,7 @@ export function LoupeModal({
             if (prev) URL.revokeObjectURL(prev);
             return null;
           });
+          setPreviewMetrics(null);
         }
       })
       .finally(() => {
@@ -657,15 +670,137 @@ export function LoupeModal({
         {/* Right metadata drawer */}
         {showInfo && (
           <aside className="flex w-full shrink-0 flex-col gap-5 overflow-y-auto border-t border-zinc-800 bg-[#121418] p-5 md:w-[300px] md:border-t-0 md:border-l">
-            {photo.histogram && (
-              <div className="flex flex-col gap-2">
-                <p className="text-xs font-medium text-zinc-400">{t.loupe.histogram}</p>
-                <HistogramChart data={photo.histogram} ariaLabel={t.loupe.histogramAria} />
-                <div className="flex items-center justify-between font-mono text-[11px] text-zinc-500 tabular-nums">
-                  <span>{t.loupe.blackClip(photo.shadowClip ?? 0)}</span>
-                  <span>{t.loupe.whiteClip(photo.highlightClip ?? 0)}</span>
+            {wantsEnhanced && previewMetrics ? (
+              <div className="flex flex-col gap-3">
+                <p className="text-xs font-medium text-zinc-300">
+                  {t.loupe.histogramCompareTitle}
+                </p>
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-medium text-zinc-400">
+                      {t.loupe.histogramBeforeLabel}
+                    </span>
+                    <span className="font-mono text-zinc-500 tabular-nums">
+                      {previewMetrics.before.shadowClip}% / {previewMetrics.before.highlightClip}%
+                    </span>
+                  </div>
+                  <HistogramChart
+                    data={previewMetrics.before.histogram}
+                    ariaLabel={`${t.loupe.histogramAria} — ${t.loupe.histogramBeforeLabel}`}
+                  />
                 </div>
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-medium text-emerald-400">
+                      {t.loupe.histogramAfterLabel}
+                    </span>
+                    <span className="font-mono text-zinc-400 tabular-nums">
+                      {previewMetrics.after.shadowClip}% / {previewMetrics.after.highlightClip}%
+                    </span>
+                  </div>
+                  <HistogramChart
+                    data={previewMetrics.after.histogram}
+                    ariaLabel={`${t.loupe.histogramAria} — ${t.loupe.histogramAfterLabel}`}
+                  />
+                </div>
+                <dl className="flex flex-col gap-1 rounded-lg border border-zinc-800 bg-[#0b0c0e] p-2.5 font-mono text-[11px] tabular-nums">
+                  {(
+                    [
+                      {
+                        label: t.loupe.brightness,
+                        before: previewMetrics.before.brightness,
+                        after: previewMetrics.after.brightness,
+                        unit: '',
+                        digits: 0,
+                        invert: false,
+                      },
+                      {
+                        label: t.loupe.metricContrast,
+                        before: previewMetrics.before.contrastSpread,
+                        after: previewMetrics.after.contrastSpread,
+                        unit: '',
+                        digits: 0,
+                        invert: false,
+                      },
+                      {
+                        label: t.loupe.metricSaturation,
+                        before: previewMetrics.before.meanSaturation,
+                        after: previewMetrics.after.meanSaturation,
+                        unit: '%',
+                        digits: 1,
+                        invert: false,
+                      },
+                      {
+                        label: t.loupe.sharpness,
+                        before: previewMetrics.before.sharpness,
+                        after: previewMetrics.after.sharpness,
+                        unit: '',
+                        digits: 0,
+                        invert: false,
+                      },
+                      {
+                        label: t.loupe.metricShadowClip,
+                        before: previewMetrics.before.shadowClip,
+                        after: previewMetrics.after.shadowClip,
+                        unit: '%',
+                        digits: 1,
+                        invert: true,
+                      },
+                      {
+                        label: t.loupe.metricHighlightClip,
+                        before: previewMetrics.before.highlightClip,
+                        after: previewMetrics.after.highlightClip,
+                        unit: '%',
+                        digits: 1,
+                        invert: true,
+                      },
+                    ] as const
+                  ).map((row) => {
+                    const delta = Number((row.after - row.before).toFixed(row.digits));
+                    const deltaStr = `${delta > 0 ? '+' : ''}${delta.toFixed(row.digits)}${row.unit}`;
+                    const improved = row.invert ? delta < 0 : delta > 0;
+                    const worsened = row.invert ? delta > 0 : delta < 0;
+                    const deltaClass =
+                      delta === 0
+                        ? 'text-zinc-500'
+                        : improved
+                          ? 'text-emerald-400'
+                          : worsened
+                            ? 'text-amber-400'
+                            : 'text-zinc-400';
+                    return (
+                      <div key={row.label} className="flex items-center justify-between gap-2">
+                        <dt className="truncate font-sans text-zinc-400">{row.label}</dt>
+                        <dd className="flex shrink-0 items-center gap-1.5 text-zinc-200">
+                          <span className="text-zinc-500">
+                            {row.before.toFixed(row.digits)}
+                            {row.unit}
+                          </span>
+                          <span className="text-zinc-600">→</span>
+                          <span>
+                            {row.after.toFixed(row.digits)}
+                            {row.unit}
+                          </span>
+                          <span className={`min-w-[38px] text-right ${deltaClass}`}>
+                            ({deltaStr})
+                          </span>
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
               </div>
+            ) : (
+              photo.histogram && (
+                <div className="flex flex-col gap-2">
+                  <p className="text-xs font-medium text-zinc-400">{t.loupe.histogram}</p>
+                  <HistogramChart data={photo.histogram} ariaLabel={t.loupe.histogramAria} />
+                  <div className="flex items-center justify-between font-mono text-[11px] text-zinc-500 tabular-nums">
+                    <span>{t.loupe.blackClip(photo.shadowClip ?? 0)}</span>
+                    <span>{t.loupe.whiteClip(photo.highlightClip ?? 0)}</span>
+                  </div>
+                </div>
+              )
             )}
 
             <div className="flex flex-col gap-2 border-t border-zinc-800/80 pt-4">

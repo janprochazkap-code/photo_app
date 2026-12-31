@@ -270,6 +270,7 @@ function buildAutonomousPlan(
   counts: Record<AutonomousBucket, number>;
   bestPicksCount: number;
   enhancedCount: number;
+  usedPaths: Set<string>;
 } {
   const usedPaths = new Set<string>();
   const counts: Record<AutonomousBucket, number> = {
@@ -290,6 +291,7 @@ function buildAutonomousPlan(
   const bestPicksList = options.bestPicks?.enabled
     ? selectBestPicks(photos, entries, options.bestPicks.topPercent, {
         diversify: options.bestPicks.diversify ?? true,
+        fixedCount: options.bestPicks.fixedCount,
       })
     : [];
   const bestPickIds = new Set(bestPicksList.map((p) => p.id));
@@ -378,7 +380,7 @@ function buildAutonomousPlan(
     }
   }
 
-  return { plan, counts, bestPicksCount: bestPicksList.length, enhancedCount };
+  return { plan, counts, bestPicksCount: bestPicksList.length, enhancedCount, usedPaths };
 }
 
 function buildAuditCsv(plan: AutonomousOutputPlanItem[], lang: Language): string {
@@ -457,6 +459,7 @@ function buildAuditJson(
   counts: Record<AutonomousBucket, number>,
   bestPicksCount: number,
   enhancedCount: number,
+  toBeDeletedCount: number,
   lang: Language
 ): string {
   const payload = {
@@ -468,10 +471,16 @@ function buildAuditJson(
     counts,
     bestPicksCount,
     enhancedCount,
+    toBeDeletedCount,
     files: plan.map((item) => ({
       originalPath: item.photo.relativePath,
       outputPath: item.relativeOutputPath,
-      bucket: item.isBestPickCopy ? 'best_picks' : item.entry.bucket,
+      bucket:
+        item.bucketFolder === 'To be deleted'
+          ? 'to_be_deleted'
+          : item.isBestPickCopy
+            ? 'best_picks'
+            : item.entry.bucket,
       bucketFolder: item.bucketFolder,
       suggestedBucket: item.entry.suggestedBucket,
       userOverride: item.entry.overridden,
@@ -591,7 +600,7 @@ export async function writeAutonomousOutputToFolder(
 
   const outFolderName = buildTimestampFolderName(lang);
   const outDir = await targetRootHandle.getDirectoryHandle(outFolderName, { create: true });
-  const { plan, counts, bestPicksCount, enhancedCount } = buildAutonomousPlan(
+  const { plan, counts, bestPicksCount, enhancedCount, usedPaths } = buildAutonomousPlan(
     photos,
     entries,
     options,
@@ -625,23 +634,70 @@ export async function writeAutonomousOutputToFolder(
     return current;
   };
 
+  const savedEnhancedBestPickItems: AutonomousOutputPlanItem[] = [];
+  const savedEnhancedBestPickIds = new Set<string>();
+
   for (let i = 0; i < plan.length; i += 1) {
     const item = plan[i];
     onProgress(i, plan.length, item.photo.name);
     const parts = item.relativeOutputPath.split('/');
     const fileName = parts.pop()!;
+    const outputBlob = await getOutputBlob(item);
     const dirHandle = await getOrCreateDir(parts);
     const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
     const writable = await fileHandle.createWritable();
-    await writable.write(await getOutputBlob(item));
+    await writable.write(outputBlob);
     await writable.close();
+
+    // Mark original eligible for "To be deleted" ONLY AFTER its enhanced best-pick copy is saved
+    if (
+      item.isBestPickCopy &&
+      item.shouldEnhance &&
+      outputBlob !== item.photo.file &&
+      !savedEnhancedBestPickIds.has(item.photo.id)
+    ) {
+      savedEnhancedBestPickIds.add(item.photo.id);
+      savedEnhancedBestPickItems.push(item);
+    }
+  }
+
+  // Copy untouched originals of saved enhanced best picks into "To be deleted/" (never delete source files)
+  const auditPlan: AutonomousOutputPlanItem[] = [...plan];
+  const enhanceEnabled = hasAnyEnhancement(options.enhance);
+  let toBeDeletedCount = 0;
+  if (enhanceEnabled && savedEnhancedBestPickItems.length > 0) {
+    const toDeleteFolder = 'To be deleted';
+    const toDeleteDir = await getOrCreateDir([toDeleteFolder]);
+    for (const bestItem of savedEnhancedBestPickItems) {
+      const uniquePath = makeUniqueName(`${toDeleteFolder}/${bestItem.photo.name}`, usedPaths);
+      const parts = uniquePath.split('/');
+      const outputFileName = parts[parts.length - 1];
+      const fileHandle = await toDeleteDir.getFileHandle(outputFileName, { create: true });
+      const writable = await fileHandle.createWritable();
+      await writable.write(bestItem.photo.file);
+      await writable.close();
+      toBeDeletedCount += 1;
+      auditPlan.push({
+        photo: bestItem.photo,
+        entry: bestItem.entry,
+        bucketFolder: toDeleteFolder,
+        relativeOutputPath: uniquePath,
+        outputFileName,
+        reasonText:
+          lang === 'cs'
+            ? 'Originál vybrané fotky (vylepšená kopie již byla bezpečně uložena)'
+            : 'Original of selected best pick (enhanced copy already saved)',
+        shouldEnhance: false,
+        isBestPickCopy: false,
+      });
+    }
   }
 
   const logBase = lang === 'cs' ? 'protokol_zmen' : 'change_log';
   if (options.includeCsvLog) {
     const csvHandle = await outDir.getFileHandle(`${logBase}.csv`, { create: true });
     const writable = await csvHandle.createWritable();
-    await writable.write(buildAuditCsv(plan, lang));
+    await writable.write(buildAuditCsv(auditPlan, lang));
     await writable.close();
   }
 
@@ -649,7 +705,16 @@ export async function writeAutonomousOutputToFolder(
     const jsonHandle = await outDir.getFileHandle(`${logBase}.json`, { create: true });
     const writable = await jsonHandle.createWritable();
     await writable.write(
-      buildAuditJson(sourceName, outFolderName, plan, counts, bestPicksCount, enhancedCount, lang)
+      buildAuditJson(
+        sourceName,
+        outFolderName,
+        auditPlan,
+        counts,
+        bestPicksCount,
+        enhancedCount,
+        toBeDeletedCount,
+        lang
+      )
     );
     await writable.close();
   }
@@ -674,10 +739,11 @@ export async function writeAutonomousOutputToFolder(
   onProgress(plan.length, plan.length, lang === 'cs' ? 'Hotovo' : 'Complete');
   return {
     folderName: `${targetRootHandle.name}/${outFolderName}`,
-    totalSaved: plan.length,
+    totalSaved: plan.length + toBeDeletedCount,
     counts,
     bestPicksCount,
     enhancedCount,
+    toBeDeletedCount,
     usedZip: false,
   };
 }
@@ -692,7 +758,7 @@ export async function exportAutonomousOutputAsZip(
   socialAiRecs?: Record<string, SocialPhotoRecommendation>
 ): Promise<AutonomousSaveResult> {
   const outFolderName = buildTimestampFolderName(lang);
-  const { plan, counts, bestPicksCount, enhancedCount } = buildAutonomousPlan(
+  const { plan, counts, bestPicksCount, enhancedCount, usedPaths } = buildAutonomousPlan(
     photos,
     entries,
     options,
@@ -711,20 +777,71 @@ export async function exportAutonomousOutputAsZip(
     return blob;
   };
 
+  const savedEnhancedBestPickItems: AutonomousOutputPlanItem[] = [];
+  const savedEnhancedBestPickIds = new Set<string>();
+
   for (let i = 0; i < plan.length; i += 1) {
     const item = plan[i];
     onProgress(i, plan.length, item.photo.name);
-    rootZip.file(item.relativeOutputPath, await getOutputBlob(item));
+    const outputBlob = await getOutputBlob(item);
+    rootZip.file(item.relativeOutputPath, outputBlob);
+
+    if (
+      item.isBestPickCopy &&
+      item.shouldEnhance &&
+      outputBlob !== item.photo.file &&
+      !savedEnhancedBestPickIds.has(item.photo.id)
+    ) {
+      savedEnhancedBestPickIds.add(item.photo.id);
+      savedEnhancedBestPickItems.push(item);
+    }
+  }
+
+  // Copy untouched originals of saved enhanced best picks into "To be deleted/" (never delete source files)
+  const auditPlan: AutonomousOutputPlanItem[] = [...plan];
+  const enhanceEnabled = hasAnyEnhancement(options.enhance);
+  let toBeDeletedCount = 0;
+  if (enhanceEnabled && savedEnhancedBestPickItems.length > 0) {
+    const toDeleteFolder = 'To be deleted';
+    for (const bestItem of savedEnhancedBestPickItems) {
+      const uniquePath = makeUniqueName(`${toDeleteFolder}/${bestItem.photo.name}`, usedPaths);
+      const parts = uniquePath.split('/');
+      const outputFileName = parts[parts.length - 1];
+      rootZip.file(uniquePath, bestItem.photo.file);
+      toBeDeletedCount += 1;
+      auditPlan.push({
+        photo: bestItem.photo,
+        entry: bestItem.entry,
+        bucketFolder: toDeleteFolder,
+        relativeOutputPath: uniquePath,
+        outputFileName,
+        reasonText:
+          lang === 'cs'
+            ? 'Originál vybrané fotky (vylepšená kopie již byla bezpečně uložena)'
+            : 'Original of selected best pick (enhanced copy already saved)',
+        shouldEnhance: false,
+        isBestPickCopy: false,
+      });
+    }
   }
 
   const logBase = lang === 'cs' ? 'protokol_zmen' : 'change_log';
   if (options.includeCsvLog) {
-    rootZip.file(`${logBase}.csv`, buildAuditCsv(plan, lang));
+    rootZip.file(`${logBase}.csv`, buildAuditCsv(auditPlan, lang));
   }
   if (options.includeJsonLog) {
     rootZip.file(
       `${logBase}.json`,
-      buildAuditJson(sourceName, outFolderName, plan, counts, bestPicksCount, enhancedCount, lang)
+      buildAuditJson(
+        sourceName,
+        outFolderName,
+        auditPlan,
+        counts,
+        bestPicksCount,
+        enhancedCount,
+        toBeDeletedCount,
+        lang
+      )
     );
   }
   const hasSavedCaptions =
@@ -747,10 +864,11 @@ export async function exportAutonomousOutputAsZip(
 
   return {
     folderName: `${outFolderName}.zip`,
-    totalSaved: plan.length,
+    totalSaved: plan.length + toBeDeletedCount,
     counts,
     bestPicksCount,
     enhancedCount,
+    toBeDeletedCount,
     usedZip: true,
   };
 }

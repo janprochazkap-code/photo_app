@@ -388,12 +388,29 @@ export function createInitialPhotoItem(
   };
 }
 
+function hashStringHex(input: string): string {
+  // Two independent 32-bit FNV-1a passes -> compact 16-hex-char identifier without storing names
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i += 1) {
+    const c = input.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const part1 = (h1 >>> 0).toString(16).padStart(8, '0');
+  const part2 = (h2 >>> 0).toString(16).padStart(8, '0');
+  return `${part1}${part2}`;
+}
+
 export function buildFolderFingerprint(name: string, files: DiscoveredFile[]): string {
   const sample = files
     .slice(0, 8)
     .map((f) => `${f.relativePath}:${f.file.size}`)
     .join('|');
-  return `lighttable_cull_${name}_${files.length}_${sample.slice(0, 80)}`;
+  const digest = hashStringHex(`${name}::${files.length}::${sample}`);
+  return `lighttable_cull_${digest}`;
 }
 
 export function loadSavedCullingState(fingerprint: string): SavedCullingState {

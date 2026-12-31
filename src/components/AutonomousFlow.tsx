@@ -13,6 +13,7 @@ import {
   Copy,
   Upload,
   Loader2,
+  ArrowLeft,
 } from 'lucide-react';
 import type {
   AutonomousBucket,
@@ -98,6 +99,7 @@ interface AutonomousFlowProps {
   onSaveSocialAiRecs: (recs: SocialPhotoRecommendation[]) => void;
   onOpenExpertDuplicates: () => void;
   onOpenExpert: () => void;
+  onGoHome?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -131,6 +133,7 @@ export function AutonomousFlow({
   onSaveSocialAiRecs,
   onOpenExpertDuplicates,
   onOpenExpert,
+  onGoHome,
   onNotify,
 }: AutonomousFlowProps) {
   const { lang, t } = useLanguage();
@@ -187,8 +190,9 @@ export function AutonomousFlow({
     () =>
       selectBestPicksWithStats(photos, entries, bestPicks.topPercent, {
         diversify: bestPicksDiversify,
+        fixedCount: bestPicks.fixedCount,
       }),
-    [photos, entries, bestPicks.topPercent, bestPicksDiversify]
+    [photos, entries, bestPicks.topPercent, bestPicks.fixedCount, bestPicksDiversify]
   );
   const bestPicksList = bestPicksResult.picks;
   const socialAiCandidates = useMemo(() => {
@@ -507,7 +511,19 @@ export function AutonomousFlow({
   if (step === 2 && source) {
     return (
       <main className="mx-auto flex w-full max-w-[820px] flex-1 flex-col justify-center gap-8 px-6 py-12">
-        {renderStepper(2)}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          {renderStepper(2)}
+          {onGoHome && (
+            <button
+              type="button"
+              onClick={onGoHome}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-950 hover:underline dark:text-zinc-400 dark:hover:text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              {t.autonomous.backToHome}
+            </button>
+          )}
+        </div>
 
         <div className="flex flex-col gap-6 rounded-xl border border-zinc-200 bg-white p-8 dark:border-zinc-800 dark:bg-[#15171b]">
           <div>
@@ -563,7 +579,19 @@ export function AutonomousFlow({
   return (
     <main className="mx-auto flex w-full max-w-[960px] flex-1 flex-col gap-8 px-6 py-10 lg:py-12">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        {renderStepper(3)}
+        <div className="flex flex-wrap items-center gap-4">
+          {onGoHome && (
+            <button
+              type="button"
+              onClick={onGoHome}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              {t.autonomous.backToHome}
+            </button>
+          )}
+          {renderStepper(3)}
+        </div>
         <button
           type="button"
           onClick={onOpenExpert}
@@ -592,9 +620,15 @@ export function AutonomousFlow({
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 {t.autonomous.doneOriginalsSafe} {t.autonomous.doneLogNote}
               </p>
-              {(saveResult.bestPicksCount > 0 || saveResult.enhancedCount > 0) && (
+              {(saveResult.bestPicksCount > 0 ||
+                saveResult.enhancedCount > 0 ||
+                (saveResult.toBeDeletedCount ?? 0) > 0) && (
                 <p className="font-mono text-xs text-emerald-700 dark:text-emerald-400 tabular-nums">
-                  {t.autonomous.doneExtras(saveResult.bestPicksCount, saveResult.enhancedCount)}
+                  {t.autonomous.doneExtras(
+                    saveResult.bestPicksCount,
+                    saveResult.enhancedCount,
+                    saveResult.toBeDeletedCount
+                  )}
                 </p>
               )}
             </div>
@@ -614,6 +648,16 @@ export function AutonomousFlow({
           </dl>
 
           <div className="flex flex-wrap items-center gap-3 border-t border-zinc-200 pt-5 dark:border-zinc-800">
+            {onGoHome && (
+              <button
+                type="button"
+                onClick={onGoHome}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-300 px-4 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                {t.autonomous.backToHome}
+              </button>
+            )}
             <button
               type="button"
               onClick={onPickFolder}
@@ -936,16 +980,31 @@ export function AutonomousFlow({
               <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300 shrink-0">
                 <span>{t.autonomous.bestPicksTopLabel}</span>
                 <select
-                  value={bestPicks.topPercent}
-                  onChange={(e) =>
-                    onUpdateBestPicks({ topPercent: Number(e.target.value) })
+                  value={
+                    bestPicks.fixedCount && bestPicks.fixedCount > 0
+                      ? `count:${bestPicks.fixedCount}`
+                      : `pct:${bestPicks.topPercent}`
                   }
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val.startsWith('count:')) {
+                      onUpdateBestPicks({ fixedCount: Number(val.slice(6)) });
+                    } else {
+                      onUpdateBestPicks({
+                        fixedCount: undefined,
+                        topPercent: Number(val.slice(4)),
+                      });
+                    }
+                  }}
                   className="min-h-[30px] rounded border border-zinc-300 bg-white px-2 py-1 font-mono text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                 >
-                  <option value={10}>Top 10 %</option>
-                  <option value={20}>Top 20 %</option>
-                  <option value={30}>Top 30 %</option>
-                  <option value={50}>Top 50 %</option>
+                  <option value="count:5">{t.autonomous.bestPicksCountOption(5)}</option>
+                  <option value="count:10">{t.autonomous.bestPicksCountOption(10)}</option>
+                  <option value="count:15">{t.autonomous.bestPicksCountOption(15)}</option>
+                  <option value="count:20">{t.autonomous.bestPicksCountOption(20)}</option>
+                  <option value="pct:20">Top 20 %</option>
+                  <option value="pct:30">Top 30 %</option>
+                  <option value="pct:50">Top 50 %</option>
                 </select>
               </label>
             </div>
@@ -979,6 +1038,10 @@ export function AutonomousFlow({
                   {t.autonomous.bestPicksDiversifySkipped(bestPicksResult.skippedSimilarCount)}
                 </p>
               )}
+
+              <p className="pl-6 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                {t.autonomous.bestPicksToDeleteNote}
+              </p>
             </div>
 
             {(analyzingCount > 0 || faceStatus === 'loading' || faceStatus === 'scanning') && (

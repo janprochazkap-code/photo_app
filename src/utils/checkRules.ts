@@ -43,7 +43,7 @@ export interface PhotoCheckRule {
 export const DEFAULT_CHECK_TOGGLES: AutonomousCheckToggles = {
   resizedDuplicates: true,
   blur: true,
-  closedEyes: true,
+  closedEyes: false,
   badExposure: true,
   screenshotsDocs: true,
   smallImages: true,

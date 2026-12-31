@@ -260,9 +260,10 @@ export function selectBestPicksWithStats(
   photos: PhotoItem[],
   entries: Map<string, ClassificationEntry>,
   topPercent: number,
-  options?: { diversify?: boolean }
+  options?: { diversify?: boolean; fixedCount?: number }
 ): BestPicksSelectionResult {
   const diversify = options?.diversify ?? true;
+  const fixedCount = options?.fixedCount;
   const candidates = photos.filter((p) => {
     if (!p.supported || p.decodeError) return false;
     if (p.face?.eyesClosed) return false;
@@ -282,7 +283,10 @@ export function selectBestPicksWithStats(
   );
 
   const fraction = clamp(topPercent, 5, 100) / 100;
-  const limit = Math.max(1, Math.min(sorted.length, Math.round(sorted.length * fraction)));
+  const limit =
+    fixedCount && fixedCount > 0
+      ? Math.max(1, Math.min(sorted.length, Math.round(fixedCount)))
+      : Math.max(1, Math.min(sorted.length, Math.round(sorted.length * fraction)));
 
   if (!diversify) {
     return {
@@ -364,7 +368,7 @@ export function selectBestPicks(
   photos: PhotoItem[],
   entries: Map<string, ClassificationEntry>,
   topPercent: number,
-  options?: { diversify?: boolean }
+  options?: { diversify?: boolean; fixedCount?: number }
 ): PhotoItem[] {
   return selectBestPicksWithStats(photos, entries, topPercent, options).picks;
 }

@@ -335,6 +335,7 @@ export interface EnhanceOptions {
 export interface BestPicksOptions {
   enabled: boolean;
   topPercent: number;
+  fixedCount?: number;
   diversify?: boolean;
 }
 
@@ -353,6 +354,7 @@ export interface AutonomousSaveResult {
   counts: Record<AutonomousBucket, number>;
   bestPicksCount: number;
   enhancedCount: number;
+  toBeDeletedCount?: number;
   usedZip: boolean;
 }
 
