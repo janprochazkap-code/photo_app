@@ -440,3 +440,20 @@ export function saveCullingState(fingerprint: string, items: PhotoItem[]): void 
     // Ignore storage quota issues
   }
 }
+
+export function clearAllSavedCullingStates(): void {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('lighttable_cull_')) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access issues
+  }
+}

@@ -31,6 +31,7 @@ import type {
 } from './types';
 import {
   buildFolderFingerprint,
+  clearAllSavedCullingStates,
   createInitialPhotoItem,
   extractDroppedFiles,
   loadSavedCullingState,
@@ -361,7 +362,15 @@ export default function App() {
     faceRunRef.current += 1;
     for (const old of photosRef.current) {
       if (old.previewUrl) URL.revokeObjectURL(old.previewUrl);
+      if (old.thumbnailUrl && old.thumbnailUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(old.thumbnailUrl);
+      }
     }
+    photosRef.current = [];
+    sourceRef.current = null;
+    clearAllSavedCullingStates();
+    if (folderInputRef.current) folderInputRef.current.value = '';
+    if (filesInputRef.current) filesInputRef.current.value = '';
     setSource(null);
     setPhotos([]);
     setFilter(DEFAULT_FILTER);
@@ -376,7 +385,12 @@ export default function App() {
     setFaceProgress({ done: 0, total: 0 });
     setFaceError(null);
     setAppMode('simple');
-  }, []);
+    notify(
+      lang === 'cs'
+        ? 'Cache předchozích fotek byla vymazána.'
+        : 'Previous photo cache cleared.'
+    );
+  }, [lang, notify]);
 
   const rescanCurrentFolder = useCallback(
     async (silent = false) => {

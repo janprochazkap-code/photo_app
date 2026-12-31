@@ -20,7 +20,7 @@ interface LegalFooterProps {
 
 const LAST_UPDATED_CS = '31. 12. 2026';
 const LAST_UPDATED_EN = 'December 31, 2026';
-const APP_VERSION = '1.0.4';
+const APP_VERSION = '1.0.5';
 
 function clearLighttableLocalStorage(): number {
   let removed = 0;
@@ -567,6 +567,24 @@ export function LegalFooter({ onNotify }: LegalFooterProps) {
                     <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-zinc-800 dark:bg-[#0f1115]">
                       <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200/80 dark:border-zinc-800/80">
                         <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                          v1.0.5
+                        </span>
+                        <span className="font-mono text-[11px] text-zinc-500">
+                          {isCs ? LAST_UPDATED_CS : LAST_UPDATED_EN}
+                        </span>
+                      </div>
+                      <ul className="mt-2 list-disc space-y-1 pl-5">
+                        <li>
+                          {isCs
+                            ? 'Tlačítko „Zpět na hlavní stránku“ (i logo Lighttable) nyní maže veškerou cache předchozích fotek (náhledy v paměti, refs, výběr souborů i uložené stavy složek lighttable_cull_*).'
+                            : '“Back to home” (and the Lighttable logo) now clears all previous photo caches (in-memory blob previews, refs, file inputs, and saved lighttable_cull_* folder states).'}
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div className="rounded-lg border border-zinc-200/80 p-3.5 dark:border-zinc-800/80">
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-200/70 dark:border-zinc-800/70">
+                        <span className="font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100">
                           v1.0.4
                         </span>
                         <span className="font-mono text-[11px] text-zinc-500">

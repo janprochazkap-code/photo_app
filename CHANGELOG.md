@@ -1,5 +1,8 @@
 # Changelog — Lighttable
 
+## [1.0.5] — 2026-12-31
+- Tlačítko **„Zpět na hlavní stránku“** (i kliknutí na logo Lighttable) nyní smaže veškerou cache předchozích fotek: uvolní dočasné blob náhledy v paměti, vymaže `lighttable_cull_*` z `localStorage`, vyčistí reference a resetuje skryté vstupy složek/souborů.
+
 ## [1.0.4] — 2026-12-31
 - Přidány živé stopky (**Uběhlo**), průběžný odhad zbývajícího času (**Odhad do konce / ETA**) během exportu upravených fotek i orientační odhad délky před spuštěním.
 
