@@ -1,5 +1,11 @@
 # Changelog — Lighttable
 
+## [1.0.2] — 2026-12-31
+- Rychlejší export: výchozí volba **„Ukládat jen upravené / změněné fotky a ostatní přeskočit“** s živým počtem ukládaných a přeskočených souborů (přeskočené zůstávají zaznamenány v protokolu).
+- Nový rozsah úprav **„Jen Nejlepsi_vyber (nejrychlejší)“** a rychlé ukládání ZIP bez zbytečné rekomprese (`STORE`).
+- Viditelný náhled cílové cesty k uloženým fotkám (před uložením i po uložení) s tlačítkem **„Kopírovat cestu“**.
+- Přidána znovupoužitelná šablona **`LEGAL_FOOTER_SKILL.md`** pro snadné nasazení právní patičky do dalších aplikací.
+
 ## [1.0.1] — 2026-12-31
 - GDPR posílení: odstraněno načítání externích Google Fonts (používají se lokální systémové fonty — nulové automatické požadavky na třetí strany při načtení stránky).
 - Kontrola obličejů a mrknutí (MediaPipe) je nově výchozí vypnutá (opt-in), takže externí CDN (`jsDelivr` / Google) se kontaktuje až po výslovném zapnutí uživatelem.

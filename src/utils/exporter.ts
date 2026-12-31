@@ -267,9 +267,11 @@ function buildAutonomousPlan(
   lang: Language
 ): {
   plan: AutonomousOutputPlanItem[];
+  skippedPlan: AutonomousOutputPlanItem[];
   counts: Record<AutonomousBucket, number>;
   bestPicksCount: number;
   enhancedCount: number;
+  skippedCount: number;
   usedPaths: Set<string>;
 } {
   const usedPaths = new Set<string>();
@@ -287,7 +289,10 @@ function buildAutonomousPlan(
   };
 
   const enhanceEnabled = hasAnyEnhancement(options.enhance);
-  const enhanceAll = enhanceEnabled && options.enhance?.scope === 'all_supported';
+  const enhanceScope = options.enhance?.scope ?? 'kept_best';
+  const enhanceAll = enhanceEnabled && enhanceScope === 'all_supported';
+  const enhanceBestOnly = enhanceEnabled && enhanceScope === 'best_only';
+  const onlyChanged = Boolean(options.onlyChangedPhotos);
   const bestPicksList = options.bestPicks?.enabled
     ? selectBestPicks(photos, entries, options.bestPicks.topPercent, {
         diversify: options.bestPicks.diversify ?? true,
@@ -299,6 +304,7 @@ function buildAutonomousPlan(
   const unknownMonth = lang === 'cs' ? 'Nezname_datum' : 'Unknown_date';
   const bestFolder = lang === 'cs' ? 'Nejlepsi_vyber' : 'Best_picks';
   const plan: AutonomousOutputPlanItem[] = [];
+  const skippedPlan: AutonomousOutputPlanItem[] = [];
   let enhancedCount = 0;
 
   for (const photo of photos) {
@@ -317,6 +323,32 @@ function buildAutonomousPlan(
         ? formatYearMonth(getEffectiveTimestamp(photo), unknownMonth)
         : '';
 
+    const canEnhance =
+      enhanceEnabled && photo.supported && !photo.decodeError && photo.file.type !== 'image/svg+xml';
+    const shouldEnhance =
+      canEnhance &&
+      (enhanceAll ||
+        (enhanceBestOnly ? false : entry.bucket === 'keep' || bestPickIds.has(photo.id)));
+
+    counts[entry.bucket] += 1;
+
+    if (onlyChanged && !shouldEnhance) {
+      skippedPlan.push({
+        photo,
+        entry,
+        bucketFolder: lang === 'cs' ? 'Preskoceno' : 'Skipped',
+        relativeOutputPath: '',
+        outputFileName: '',
+        reasonText:
+          lang === 'cs'
+            ? `Přeskočeno (beze změn · ${formatReasonText(entry.reason, lang)})`
+            : `Skipped (unchanged · ${formatReasonText(entry.reason, lang)})`,
+        shouldEnhance: false,
+        isBestPickCopy: false,
+      });
+      continue;
+    }
+
     const desiredPath = monthFolder
       ? `${bucketFolder}/${monthFolder}/${photo.name}`
       : `${bucketFolder}/${photo.name}`;
@@ -324,13 +356,8 @@ function buildAutonomousPlan(
     const parts = uniquePath.split('/');
     const outputFileName = parts[parts.length - 1];
 
-    const canEnhance =
-      enhanceEnabled && photo.supported && !photo.decodeError && photo.file.type !== 'image/svg+xml';
-    const shouldEnhance =
-      canEnhance && (enhanceAll || entry.bucket === 'keep' || bestPickIds.has(photo.id));
     if (shouldEnhance) enhancedCount += 1;
 
-    counts[entry.bucket] += 1;
     plan.push({
       photo,
       entry,
@@ -364,6 +391,12 @@ function buildAutonomousPlan(
         !photo.decodeError &&
         photo.file.type !== 'image/svg+xml';
 
+      if (onlyChanged && !canEnhance) {
+        continue;
+      }
+
+      if (canEnhance && enhanceBestOnly) enhancedCount += 1;
+
       plan.push({
         photo,
         entry,
@@ -380,7 +413,28 @@ function buildAutonomousPlan(
     }
   }
 
-  return { plan, counts, bestPicksCount: bestPicksList.length, enhancedCount, usedPaths };
+  return {
+    plan,
+    skippedPlan,
+    counts,
+    bestPicksCount: bestPicksList.length,
+    enhancedCount,
+    skippedCount: skippedPlan.length,
+    usedPaths,
+  };
+}
+
+/**
+ * Estimates how many files will be saved vs. skipped for the current export options.
+ */
+export function estimateAutonomousSaveCounts(
+  photos: PhotoItem[],
+  entries: Map<string, ClassificationEntry>,
+  options: AutonomousOptions,
+  lang: Language
+): { toSave: number; toSkip: number; enhancedCount: number } {
+  const { plan, skippedCount, enhancedCount } = buildAutonomousPlan(photos, entries, options, lang);
+  return { toSave: plan.length, toSkip: skippedCount, enhancedCount };
 }
 
 function buildAuditCsv(plan: AutonomousOutputPlanItem[], lang: Language): string {
@@ -600,12 +654,8 @@ export async function writeAutonomousOutputToFolder(
 
   const outFolderName = buildTimestampFolderName(lang);
   const outDir = await targetRootHandle.getDirectoryHandle(outFolderName, { create: true });
-  const { plan, counts, bestPicksCount, enhancedCount, usedPaths } = buildAutonomousPlan(
-    photos,
-    entries,
-    options,
-    lang
-  );
+  const { plan, skippedPlan, counts, bestPicksCount, enhancedCount, skippedCount, usedPaths } =
+    buildAutonomousPlan(photos, entries, options, lang);
 
   // Cache enhanced blob per photo id so best-pick copies don't re-run canvas processing twice
   const enhancedCache = new Map<string, Blob>();
@@ -662,7 +712,7 @@ export async function writeAutonomousOutputToFolder(
   }
 
   // Copy untouched originals of saved enhanced best picks into "To be deleted/" (never delete source files)
-  const auditPlan: AutonomousOutputPlanItem[] = [...plan];
+  const auditPlan: AutonomousOutputPlanItem[] = [...plan, ...skippedPlan];
   const enhanceEnabled = hasAnyEnhancement(options.enhance);
   let toBeDeletedCount = 0;
   if (enhanceEnabled && savedEnhancedBestPickItems.length > 0) {
@@ -744,6 +794,7 @@ export async function writeAutonomousOutputToFolder(
     bestPicksCount,
     enhancedCount,
     toBeDeletedCount,
+    skippedCount,
     usedZip: false,
   };
 }
@@ -758,12 +809,8 @@ export async function exportAutonomousOutputAsZip(
   socialAiRecs?: Record<string, SocialPhotoRecommendation>
 ): Promise<AutonomousSaveResult> {
   const outFolderName = buildTimestampFolderName(lang);
-  const { plan, counts, bestPicksCount, enhancedCount, usedPaths } = buildAutonomousPlan(
-    photos,
-    entries,
-    options,
-    lang
-  );
+  const { plan, skippedPlan, counts, bestPicksCount, enhancedCount, skippedCount, usedPaths } =
+    buildAutonomousPlan(photos, entries, options, lang);
   const zip = new JSZip();
   const rootZip = zip.folder(outFolderName) ?? zip;
 
@@ -798,7 +845,7 @@ export async function exportAutonomousOutputAsZip(
   }
 
   // Copy untouched originals of saved enhanced best picks into "To be deleted/" (never delete source files)
-  const auditPlan: AutonomousOutputPlanItem[] = [...plan];
+  const auditPlan: AutonomousOutputPlanItem[] = [...plan, ...skippedPlan];
   const enhanceEnabled = hasAnyEnhancement(options.enhance);
   let toBeDeletedCount = 0;
   if (enhanceEnabled && savedEnhancedBestPickItems.length > 0) {
@@ -859,7 +906,7 @@ export async function exportAutonomousOutputAsZip(
     plan.length,
     lang === 'cs' ? 'Vytvářím ZIP archiv…' : 'Building ZIP archive…'
   );
-  const blob = await zip.generateAsync({ type: 'blob' });
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
   triggerDownload(blob, `${outFolderName}.zip`);
 
   return {
@@ -869,6 +916,7 @@ export async function exportAutonomousOutputAsZip(
     bestPicksCount,
     enhancedCount,
     toBeDeletedCount,
+    skippedCount,
     usedZip: true,
   };
 }

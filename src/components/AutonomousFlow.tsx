@@ -46,6 +46,7 @@ import {
 } from '../utils/folderAccess';
 import {
   downloadAiCaptionsText,
+  estimateAutonomousSaveCounts,
   exportAutonomousOutputAsZip,
   writeAutonomousOutputToFolder,
 } from '../utils/exporter';
@@ -148,6 +149,7 @@ export function AutonomousFlow({
     includeCsvLog: true,
     includeJsonLog: true,
     includeAiCaptions: true,
+    onlyChangedPhotos: true,
   });
 
   const [saving, setSaving] = useState(false);
@@ -263,6 +265,45 @@ export function AutonomousFlow({
     }),
     [options, bestPicks, enhance]
   );
+  const saveEstimate = useMemo(
+    () => estimateAutonomousSaveCounts(photos, entries, effectiveOptions, lang),
+    [photos, entries, effectiveOptions, lang]
+  );
+  const outputRootExample =
+    lang === 'cs' ? 'Lighttable_Vysledek_RRRR-MM-DD_HHMM' : 'Lighttable_Result_YYYY-MM-DD_HHMM';
+  const bestFolderLabel = lang === 'cs' ? 'Nejlepsi_vyber' : 'Best_picks';
+  const keepFolderLabel = lang === 'cs' ? 'Ponechane' : 'Kept';
+  const previewSubfolders = useMemo(() => {
+    const folders: string[] = [];
+    if (enhanceActive && enhance.scope !== 'best_only' && counts.keep > 0) {
+      folders.push(`${keepFolderLabel}/`);
+    }
+    if (bestPicks.enabled && bestPicksList.length > 0 && (!options.onlyChangedPhotos || enhanceActive)) {
+      folders.push(`${bestFolderLabel}/`);
+    }
+    if (enhanceActive && bestPicks.enabled && bestPicksList.length > 0) {
+      folders.push('To be deleted/');
+    }
+    return folders;
+  }, [
+    enhanceActive,
+    enhance.scope,
+    counts.keep,
+    bestPicks.enabled,
+    bestPicksList.length,
+    options.onlyChangedPhotos,
+    keepFolderLabel,
+    bestFolderLabel,
+  ]);
+
+  const handleCopyPath = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      onNotify(t.autonomous.copiedPathToast);
+    } catch {
+      onNotify(text);
+    }
+  };
 
   const handleRecommendationAction = (action: RecommendationAction) => {
     if (action.type === 'open_bucket') {
@@ -617,17 +658,40 @@ export function AutonomousFlow({
                   ? t.autonomous.doneZipSubtitle(saveResult.folderName, saveResult.totalSaved)
                   : t.autonomous.doneSubtitle(saveResult.folderName, saveResult.totalSaved)}
               </p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-zinc-800 dark:bg-[#0f1115]">
+                <span className="font-mono text-xs text-zinc-900 dark:text-zinc-100 break-all">
+                  {saveResult.usedZip
+                    ? `${lang === 'cs' ? 'Stažené soubory' : 'Downloads'}/${saveResult.folderName}`
+                    : `${saveResult.folderName}/`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCopyPath(
+                      saveResult.usedZip
+                        ? `${lang === 'cs' ? 'Stažené soubory' : 'Downloads'}/${saveResult.folderName}`
+                        : `${saveResult.folderName}/`
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded border border-zinc-300 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 cursor-pointer shrink-0"
+                >
+                  <Copy className="h-3 w-3" aria-hidden="true" />
+                  {t.autonomous.copyPathBtn}
+                </button>
+              </div>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 {t.autonomous.doneOriginalsSafe} {t.autonomous.doneLogNote}
               </p>
               {(saveResult.bestPicksCount > 0 ||
                 saveResult.enhancedCount > 0 ||
-                (saveResult.toBeDeletedCount ?? 0) > 0) && (
+                (saveResult.toBeDeletedCount ?? 0) > 0 ||
+                (saveResult.skippedCount ?? 0) > 0) && (
                 <p className="font-mono text-xs text-emerald-700 dark:text-emerald-400 tabular-nums">
                   {t.autonomous.doneExtras(
                     saveResult.bestPicksCount,
                     saveResult.enhancedCount,
-                    saveResult.toBeDeletedCount
+                    saveResult.toBeDeletedCount,
+                    saveResult.skippedCount
                   )}
                 </p>
               )}
@@ -1366,6 +1430,7 @@ export function AutonomousFlow({
                     }
                     className="min-h-[30px] rounded border border-zinc-300 bg-white px-2 py-1 text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                   >
+                    <option value="best_only">{t.autonomous.enhanceScopeBestOnly}</option>
                     <option value="kept_best">{t.autonomous.enhanceScopeKeptBest}</option>
                     <option value="all_supported">{t.autonomous.enhanceScopeAll}</option>
                   </select>
@@ -1374,6 +1439,24 @@ export function AutonomousFlow({
             </div>
 
             <div className="flex flex-col gap-2.5 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                <input
+                  type="checkbox"
+                  checked={Boolean(options.onlyChangedPhotos)}
+                  onChange={(e) =>
+                    setOptions((o) => ({ ...o, onlyChangedPhotos: e.target.checked }))
+                  }
+                  className="h-4 w-4 shrink-0 rounded border-zinc-300 accent-blue-500 dark:border-zinc-700"
+                />
+                <span>
+                  {t.autonomous.onlyChangedLabel(saveEstimate.toSave, saveEstimate.toSkip)}
+                </span>
+              </label>
+              {options.onlyChangedPhotos && !enhanceActive && (
+                <p className="pl-6 text-[11px] text-amber-700 dark:text-amber-400">
+                  {t.autonomous.onlyChangedNoEnhanced}
+                </p>
+              )}
               <label className="flex cursor-pointer items-center gap-2.5 text-sm text-zinc-800 dark:text-zinc-200">
                 <input
                   type="checkbox"
@@ -1450,10 +1533,34 @@ export function AutonomousFlow({
               </p>
             )}
 
+            {/* Always-visible output location preview */}
+            <div className="flex flex-col gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50/80 p-3.5 text-xs dark:border-zinc-800 dark:bg-[#111317]">
+              <p className="font-medium text-zinc-800 dark:text-zinc-200">
+                {t.autonomous.outputPathTitle}
+              </p>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                {inIframe ? t.autonomous.outputPathZipHint : t.autonomous.outputPathFolderHint}
+              </p>
+              <p className="font-mono text-[11px] text-zinc-900 dark:text-zinc-100 break-all">
+                {inIframe
+                  ? `${lang === 'cs' ? 'Stažené soubory' : 'Downloads'}/${outputRootExample}.zip`
+                  : `<${lang === 'cs' ? 'vybraná složka' : 'chosen folder'}>/${outputRootExample}/`}
+                {previewSubfolders.length > 0 && (
+                  <span className="text-emerald-700 dark:text-emerald-400">
+                    {' '}
+                    [{previewSubfolders.join(', ')}]
+                  </span>
+                )}
+              </p>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                {t.autonomous.outputPathBrowserLimit}
+              </p>
+            </div>
+
             <div className="flex flex-wrap items-center gap-3 border-t border-zinc-200 pt-5 dark:border-zinc-800">
               <button
                 type="button"
-                disabled={saving || photos.length === 0}
+                disabled={saving || photos.length === 0 || (Boolean(options.onlyChangedPhotos) && saveEstimate.toSave === 0)}
                 onClick={handleSaveToFolder}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-zinc-900 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white whitespace-nowrap shrink-0 cursor-pointer"
               >
@@ -1463,7 +1570,7 @@ export function AutonomousFlow({
 
               <button
                 type="button"
-                disabled={saving || photos.length === 0}
+                disabled={saving || photos.length === 0 || (Boolean(options.onlyChangedPhotos) && saveEstimate.toSave === 0)}
                 onClick={handleDownloadZip}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 bg-transparent px-4 py-2.5 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0 cursor-pointer"
               >

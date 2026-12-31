@@ -321,7 +321,7 @@ export interface ClassificationEntry {
   suggestedReason: ClassificationReason;
 }
 
-export type EnhanceScope = 'kept_best' | 'all_supported';
+export type EnhanceScope = 'best_only' | 'kept_best' | 'all_supported';
 
 export interface EnhanceOptions {
   autoLevels: boolean;
@@ -344,6 +344,7 @@ export interface AutonomousOptions {
   includeJsonLog: boolean;
   includeCsvLog: boolean;
   includeAiCaptions?: boolean;
+  onlyChangedPhotos?: boolean;
   bestPicks?: BestPicksOptions;
   enhance?: EnhanceOptions;
 }
@@ -355,6 +356,7 @@ export interface AutonomousSaveResult {
   bestPicksCount: number;
   enhancedCount: number;
   toBeDeletedCount?: number;
+  skippedCount?: number;
   usedZip: boolean;
 }
 

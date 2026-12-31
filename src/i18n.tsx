@@ -141,6 +141,7 @@ interface Translations {
     enhanceUnsharp: string;
     enhanceVibrance: string;
     enhanceScopeLabel: string;
+    enhanceScopeBestOnly: string;
     enhanceScopeKeptBest: string;
     enhanceScopeAll: string;
     enhancePreviewBtn: string;
@@ -170,6 +171,14 @@ interface Translations {
     socialAiDownloadCaptions: string;
     socialAiDownloadedToast: (count: number) => string;
     includeAiCaptionsLabel: string;
+    onlyChangedLabel: (saveCount: number, skipCount: number) => string;
+    onlyChangedNoEnhanced: string;
+    outputPathTitle: string;
+    outputPathFolderHint: string;
+    outputPathZipHint: string;
+    outputPathBrowserLimit: string;
+    copyPathBtn: string;
+    copiedPathToast: string;
     saveToNewFolder: string;
     downloadZip: string;
     openExpert: string;
@@ -211,7 +220,12 @@ interface Translations {
     doneZipSubtitle: (zipName: string, count: number) => string;
     doneOriginalsSafe: string;
     doneLogNote: string;
-    doneExtras: (bestCount: number, enhancedCount: number, toBeDeletedCount?: number) => string;
+    doneExtras: (
+      bestCount: number,
+      enhancedCount: number,
+      toBeDeletedCount?: number,
+      skippedCount?: number
+    ) => string;
     openExpertAfterDone: string;
     cap1Title: string;
     cap1Desc: string;
@@ -603,6 +617,7 @@ const cs: Translations = {
     enhanceUnsharp: 'Jemné doostření (Unsharp Mask)',
     enhanceVibrance: 'Lehké oživení barev (Vibrance)',
     enhanceScopeLabel: 'Použít vylepšení na',
+    enhanceScopeBestOnly: 'Jen Nejlepsi_vyber (nejrychlejší)',
     enhanceScopeKeptBest: 'Jen Ponechane a Nejlepsi_vyber (rychlejší)',
     enhanceScopeAll: 'Všechny podporované fotky (včetně tmavších a středních)',
     enhancePreviewBtn: 'Porovnat Před / Po',
@@ -635,6 +650,17 @@ const cs: Translations = {
     socialAiDownloadCaptions: 'Stáhnout AI_popisky.txt',
     socialAiDownloadedToast: (count) => `Staženo ${count} AI popisků do souboru AI_popisky.txt.`,
     includeAiCaptionsLabel: 'Přibalit vygenerované AI popisky (AI_popisky.csv a .txt · placená AI část)',
+    onlyChangedLabel: (saveCount, skipCount) =>
+      `Ukládat jen upravené / změněné fotky a ostatní přeskočit (uloží ${saveCount}, přeskočí ${skipCount})`,
+    onlyChangedNoEnhanced:
+      'Žádná lokální úprava není zapnutá — pro uložení fotek zapněte alespoň jednu úpravu nebo odškrtněte toto políčko.',
+    outputPathTitle: 'Kam se upravené fotky uloží',
+    outputPathFolderHint: 'Do nové složky, kterou vyberete po kliknutí na „Uložit výsledek do nové složky“:',
+    outputPathZipHint: 'Jako ZIP archiv do výchozí složky prohlížeče Stažené soubory (Downloads):',
+    outputPathBrowserLimit:
+      'Pozn.: Prohlížeč z bezpečnostních důvodů nezobrazuje plnou systémovou cestu (např. C:\\Users\\…), jen název vybrané složky a podsložek.',
+    copyPathBtn: 'Kopírovat cestu',
+    copiedPathToast: 'Cesta zkopírována do schránky.',
     saveToNewFolder: 'Uložit výsledek do nové složky',
     downloadZip: 'Stáhnout jako ZIP',
     openExpert: 'Otevřít expertní režim',
@@ -677,11 +703,12 @@ const cs: Translations = {
       `Byl stažen archiv ${zipName} obsahující ${pluralFiles(count, 'cs')}.`,
     doneOriginalsSafe: 'Vaše původní složka zůstala zcela beze změny.',
     doneLogNote: 'Uvnitř složky najdete také soubory protokol_zmen.csv a protokol_zmen.json s důvodem zařazení každé fotky.',
-    doneExtras: (bestCount, enhancedCount, toBeDeletedCount = 0) => {
+    doneExtras: (bestCount, enhancedCount, toBeDeletedCount = 0, skippedCount = 0) => {
       const parts: string[] = [];
       if (bestCount > 0) parts.push(`Nejlepsi_vyber/: ${pluralPhotos(bestCount, 'cs')}`);
       if (enhancedCount > 0) parts.push(`vylepšených kopií: ${enhancedCount}`);
       if (toBeDeletedCount > 0) parts.push(`To be deleted/: ${pluralPhotos(toBeDeletedCount, 'cs')}`);
+      if (skippedCount > 0) parts.push(`přeskočeno beze změn: ${skippedCount}`);
       return parts.join(' · ');
     },
     openExpertAfterDone: 'Prohlédnout v expertním režimu',
@@ -1129,6 +1156,7 @@ const en: Translations = {
     enhanceUnsharp: 'Gentle sharpening (Unsharp Mask)',
     enhanceVibrance: 'Subtle color boost (Vibrance)',
     enhanceScopeLabel: 'Apply enhancement to',
+    enhanceScopeBestOnly: 'Best_picks only (fastest)',
     enhanceScopeKeptBest: 'Kept & Best_picks only (faster)',
     enhanceScopeAll: 'All supported photos (including fair & dark)',
     enhancePreviewBtn: 'Compare Before / After',
@@ -1161,6 +1189,17 @@ const en: Translations = {
     socialAiDownloadCaptions: 'Download AI_captions.txt',
     socialAiDownloadedToast: (count) => `Downloaded ${count} AI captions to AI_captions.txt.`,
     includeAiCaptionsLabel: 'Include generated AI captions (AI_captions.csv & .txt · paid AI)',
+    onlyChangedLabel: (saveCount, skipCount) =>
+      `Save only enhanced / changed photos and skip the rest (saves ${saveCount}, skips ${skipCount})`,
+    onlyChangedNoEnhanced:
+      'No local enhancement is enabled — turn on at least one edit or uncheck this option to save photos.',
+    outputPathTitle: 'Where edited photos will be saved',
+    outputPathFolderHint: 'Inside the new folder you pick after clicking “Save result to new folder”:',
+    outputPathZipHint: 'As a ZIP archive in your browser’s default Downloads folder:',
+    outputPathBrowserLimit:
+      'Note: For security, browsers do not expose full OS paths (e.g. C:\\Users\\…), only the selected folder and subfolder names.',
+    copyPathBtn: 'Copy path',
+    copiedPathToast: 'Path copied to clipboard.',
     saveToNewFolder: 'Save result to new folder',
     downloadZip: 'Download as ZIP',
     openExpert: 'Open expert mode',
@@ -1203,11 +1242,12 @@ const en: Translations = {
       `Downloaded archive ${zipName} containing ${pluralFiles(count, 'en')}.`,
     doneOriginalsSafe: 'Your original source folder was left completely unchanged.',
     doneLogNote: 'The output includes change_log.csv and change_log.json explaining every decision.',
-    doneExtras: (bestCount, enhancedCount, toBeDeletedCount = 0) => {
+    doneExtras: (bestCount, enhancedCount, toBeDeletedCount = 0, skippedCount = 0) => {
       const parts: string[] = [];
       if (bestCount > 0) parts.push(`Best_picks/: ${pluralPhotos(bestCount, 'en')}`);
       if (enhancedCount > 0) parts.push(`enhanced copies: ${enhancedCount}`);
       if (toBeDeletedCount > 0) parts.push(`To be deleted/: ${pluralPhotos(toBeDeletedCount, 'en')}`);
+      if (skippedCount > 0) parts.push(`skipped unchanged: ${skippedCount}`);
       return parts.join(' · ');
     },
     openExpertAfterDone: 'Inspect in expert mode',

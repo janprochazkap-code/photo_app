@@ -20,7 +20,7 @@ interface LegalFooterProps {
 
 const LAST_UPDATED_CS = '31. 12. 2026';
 const LAST_UPDATED_EN = 'December 31, 2026';
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.0.2';
 
 function clearLighttableLocalStorage(): number {
   let removed = 0;
@@ -567,6 +567,39 @@ export function LegalFooter({ onNotify }: LegalFooterProps) {
                     <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-zinc-800 dark:bg-[#0f1115]">
                       <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200/80 dark:border-zinc-800/80">
                         <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                          v1.0.2
+                        </span>
+                        <span className="font-mono text-[11px] text-zinc-500">
+                          {isCs ? LAST_UPDATED_CS : LAST_UPDATED_EN}
+                        </span>
+                      </div>
+                      <ul className="mt-2 list-disc space-y-1 pl-5">
+                        <li>
+                          {isCs
+                            ? 'Rychlejší export: výchozí volba „Ukládat jen upravené / změněné fotky a ostatní přeskočit“ s živým počtem ukládaných a přeskočených souborů.'
+                            : 'Faster export: default “Save only enhanced / changed photos and skip the rest” option with live saved/skipped counts.'}
+                        </li>
+                        <li>
+                          {isCs
+                            ? 'Nový rozsah úprav „Jen Nejlepsi_vyber (nejrychlejší)“ a rychlé ukládání ZIP bez zbytečné rekomprese (STORE).'
+                            : 'New “Best_picks only (fastest)” enhancement scope and fast STORE ZIP packaging.'}
+                        </li>
+                        <li>
+                          {isCs
+                            ? 'Viditelný náhled cílové cesty k uloženým fotkám (před i po uložení) s tlačítkem pro kopírování cesty.'
+                            : 'Always-visible output location preview before and after saving, with a Copy path button.'}
+                        </li>
+                        <li>
+                          {isCs
+                            ? 'Přidána znovupoužitelná šablona LEGAL_FOOTER_SKILL.md pro snadné nasazení právní patičky do dalších aplikací.'
+                            : 'Added reusable LEGAL_FOOTER_SKILL.md template for applying the legal footer to other apps.'}
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div className="rounded-lg border border-zinc-200/80 p-3.5 dark:border-zinc-800/80">
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-200/70 dark:border-zinc-800/70">
+                        <span className="font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100">
                           v1.0.1
                         </span>
                         <span className="font-mono text-[11px] text-zinc-500">
