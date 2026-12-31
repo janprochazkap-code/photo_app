@@ -20,7 +20,7 @@ interface LegalFooterProps {
 
 const LAST_UPDATED_CS = '31. 12. 2026';
 const LAST_UPDATED_EN = 'December 31, 2026';
-const APP_VERSION = '1.0.2';
+const APP_VERSION = '1.0.4';
 
 function clearLighttableLocalStorage(): number {
   let removed = 0;
@@ -340,8 +340,8 @@ export function LegalFooter({ onNotify }: LegalFooterProps) {
                           <code>cdn.jsdelivr.net</code>, <code>www.gstatic.com</code>,{' '}
                           <code>storage.googleapis.com</code>) —{' '}
                           {isCs
-                            ? 'pouze pokud sami zapnete volitelnou kontrolu obličejů a mrknutí (výchozí je vypnutá); stáhne se lokální WASM prostředí a model (~4 MB) do cache prohlížeče.'
-                            : 'only if you explicitly enable optional face/blink detection (off by default); downloads the local WASM runtime and model (~4 MB) into browser cache.'}
+                            ? 'protože všechny lokální kontroly včetně detekce obličejů a mrknutí jsou výchozí zapnuté, po načtení složky se stáhne lokální WASM prostředí a model (~4 MB) do cache prohlížeče; kontrolu můžete kdykoli vypnout v nastavení filtrů.'
+                            : 'because all local checks including face/blink detection are enabled by default, opening a folder downloads the local WASM runtime and model (~4 MB) into browser cache; you can turn it off anytime in filter settings.'}
                         </li>
                         <li>
                           <strong>{isCs ? 'Hosting stránky (např. GitHub Pages):' : 'Hosting provider (e.g. GitHub Pages):'}</strong>{' '}
@@ -445,7 +445,7 @@ export function LegalFooter({ onNotify }: LegalFooterProps) {
                   </p>
                   <ul className="list-disc space-y-1 pl-5 font-mono text-[11px] text-zinc-600 dark:text-zinc-400">
                     <li>lighttable_lang, lighttable_theme, lighttable_mode</li>
-                    <li>lighttable_auto_checks_v2, lighttable_auto_check_params</li>
+                    <li>lighttable_auto_checks_v3, lighttable_auto_check_params</li>
                     <li>lighttable_enhance_options_v2, lighttable_best_picks_v2</li>
                     <li>
                       lighttable_cull_&lt;hash&gt;{' '}
@@ -567,6 +567,47 @@ export function LegalFooter({ onNotify }: LegalFooterProps) {
                     <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-zinc-800 dark:bg-[#0f1115]">
                       <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200/80 dark:border-zinc-800/80">
                         <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                          v1.0.4
+                        </span>
+                        <span className="font-mono text-[11px] text-zinc-500">
+                          {isCs ? LAST_UPDATED_CS : LAST_UPDATED_EN}
+                        </span>
+                      </div>
+                      <ul className="mt-2 list-disc space-y-1 pl-5">
+                        <li>
+                          {isCs
+                            ? 'Přidány živé stopky a průběžný odhad zbývajícího času (ETA) během exportu upravených fotek + orientační odhad délky před spuštěním.'
+                            : 'Added live elapsed timer and remaining ETA during export, plus a rough pre-export duration estimate.'}
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div className="rounded-lg border border-zinc-200/80 p-3.5 dark:border-zinc-800/80">
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-200/70 dark:border-zinc-800/70">
+                        <span className="font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                          v1.0.3
+                        </span>
+                        <span className="font-mono text-[11px] text-zinc-500">
+                          {isCs ? LAST_UPDATED_CS : LAST_UPDATED_EN}
+                        </span>
+                      </div>
+                      <ul className="mt-2 list-disc space-y-1 pl-5">
+                        <li>
+                          {isCs
+                            ? 'Všech 8 lokálních automatických kontrol (včetně detekce obličejů/mrknutí, nízkého kontrastu a vysokého ISO) je nově výchozí zapnutých (klíč lighttable_auto_checks_v3).'
+                            : 'All 8 local automatic checks (including face/blink detection, low contrast, and high ISO) are now enabled by default (key lighttable_auto_checks_v3).'}
+                        </li>
+                        <li>
+                          {isCs
+                            ? 'Aktualizovány GDPR a AI texty tak, aby přesně odpovídaly výchozímu spuštění lokální kontroly obličejů.'
+                            : 'Updated GDPR and AI notices to accurately reflect default-on local face detection.'}
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div className="rounded-lg border border-zinc-200/80 p-3.5 dark:border-zinc-800/80">
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-200/70 dark:border-zinc-800/70">
+                        <span className="font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100">
                           v1.0.2
                         </span>
                         <span className="font-mono text-[11px] text-zinc-500">

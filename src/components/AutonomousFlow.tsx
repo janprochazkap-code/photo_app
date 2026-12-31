@@ -14,6 +14,7 @@ import {
   Upload,
   Loader2,
   ArrowLeft,
+  Clock,
 } from 'lucide-react';
 import type {
   AutonomousBucket,
@@ -153,6 +154,8 @@ export function AutonomousFlow({
   });
 
   const [saving, setSaving] = useState(false);
+  const [saveStartedAt, setSaveStartedAt] = useState<number | null>(null);
+  const [saveNowMs, setSaveNowMs] = useState<number>(() => Date.now());
   const [saveProgress, setSaveProgress] = useState<{
     done: number;
     total: number;
@@ -176,6 +179,25 @@ export function AutonomousFlow({
     setSocialAiError(null);
     setSocialAiLoading(false);
   }, [source?.fingerprint]);
+
+  useEffect(() => {
+    if (!saving) return;
+    setSaveNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setSaveNowMs(Date.now());
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [saving]);
+
+  const formatDuration = (ms: number): string => {
+    const totalSec = Math.max(0, Math.round(ms / 1000));
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const mm = String(mins).padStart(2, '0');
+    const ss = String(secs).padStart(2, '0');
+    return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`;
+  };
 
   const totalSize = useMemo(() => photos.reduce((acc, p) => acc + p.size, 0), [photos]);
   const faceSummary = useMemo(() => {
@@ -344,8 +366,11 @@ export function AutonomousFlow({
       setSameFolderWarning(true);
     }
 
+    const started = Date.now();
     setSaving(true);
-    setSaveProgress({ done: 0, total: photos.length, name: '' });
+    setSaveStartedAt(started);
+    setSaveNowMs(started);
+    setSaveProgress({ done: 0, total: Math.max(1, saveEstimate.toSave), name: '' });
     try {
       const result = await writeAutonomousOutputToFolder(
         pick.handle,
@@ -363,6 +388,7 @@ export function AutonomousFlow({
       setSaveError(err instanceof Error ? err.message : t.exportView.errorFallbackWrite);
     } finally {
       setSaving(false);
+      setSaveStartedAt(null);
       setSaveProgress(null);
     }
   };
@@ -370,8 +396,11 @@ export function AutonomousFlow({
   const handleDownloadZip = async () => {
     if (!source || photos.length === 0 || saving) return;
     setSaveError(null);
+    const started = Date.now();
     setSaving(true);
-    setSaveProgress({ done: 0, total: photos.length, name: '' });
+    setSaveStartedAt(started);
+    setSaveNowMs(started);
+    setSaveProgress({ done: 0, total: Math.max(1, saveEstimate.toSave), name: '' });
     try {
       const result = await exportAutonomousOutputAsZip(
         source.name,
@@ -388,6 +417,7 @@ export function AutonomousFlow({
       setSaveError(err instanceof Error ? err.message : t.exportView.errorFallbackExport);
     } finally {
       setSaving(false);
+      setSaveStartedAt(null);
       setSaveProgress(null);
     }
   };
@@ -1507,10 +1537,12 @@ export function AutonomousFlow({
             )}
 
             {saveProgress && (
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between font-mono text-xs text-zinc-600 dark:text-zinc-300 tabular-nums">
+              <div className="flex flex-col gap-2 rounded-lg border border-blue-500/30 bg-blue-50/50 p-3.5 dark:bg-blue-950/20">
+                <div className="flex items-center justify-between gap-2 font-mono text-xs text-zinc-800 dark:text-zinc-200 tabular-nums">
                   <span>{t.autonomous.writingProgress(saveProgress.done, saveProgress.total)}</span>
-                  <span className="max-w-[240px] truncate">{saveProgress.name}</span>
+                  <span className="max-w-[240px] truncate text-zinc-500 dark:text-zinc-400">
+                    {saveProgress.name}
+                  </span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
                   <div
@@ -1524,6 +1556,38 @@ export function AutonomousFlow({
                     }}
                   />
                 </div>
+                {saveStartedAt !== null && (
+                  (() => {
+                    const elapsedMs = Math.max(0, saveNowMs - saveStartedAt);
+                    const hasEta = saveProgress.done >= 1 && saveProgress.total > saveProgress.done;
+                    const avgPerItemMs = hasEta ? elapsedMs / saveProgress.done : 0;
+                    const etaMs = hasEta
+                      ? avgPerItemMs * (saveProgress.total - saveProgress.done)
+                      : null;
+                    const isFinished = saveProgress.done >= saveProgress.total && saveProgress.total > 0;
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-zinc-600 dark:text-zinc-300 tabular-nums">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Clock className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                          <span>
+                            {lang === 'cs' ? 'Uběhlo' : 'Elapsed'}: {formatDuration(elapsedMs)}
+                          </span>
+                        </span>
+                        <span>
+                          {isFinished
+                            ? lang === 'cs'
+                              ? 'Dokončuji zápis…'
+                              : 'Finalizing…'
+                            : etaMs !== null
+                              ? `${lang === 'cs' ? 'Odhad do konce' : 'ETA'}: ~${formatDuration(etaMs)}`
+                              : lang === 'cs'
+                                ? 'Počítám odhad…'
+                                : 'Estimating time…'}
+                        </span>
+                      </div>
+                    );
+                  })()
+                )}
               </div>
             )}
 
@@ -1535,9 +1599,24 @@ export function AutonomousFlow({
 
             {/* Always-visible output location preview */}
             <div className="flex flex-col gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50/80 p-3.5 text-xs dark:border-zinc-800 dark:bg-[#111317]">
-              <p className="font-medium text-zinc-800 dark:text-zinc-200">
-                {t.autonomous.outputPathTitle}
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-medium text-zinc-800 dark:text-zinc-200">
+                  {t.autonomous.outputPathTitle}
+                </p>
+                {saveEstimate.toSave > 0 && (
+                  <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-600 dark:text-zinc-300 tabular-nums">
+                    <Clock className="h-3 w-3 text-zinc-500" aria-hidden="true" />
+                    {(() => {
+                      const estMs = Math.max(
+                        1000,
+                        saveEstimate.enhancedCount * 450 +
+                          Math.max(0, saveEstimate.toSave - saveEstimate.enhancedCount) * 80
+                      );
+                      return `${lang === 'cs' ? 'Odhad' : 'Est.'}: ~${formatDuration(estMs)}`;
+                    })()}
+                  </span>
+                )}
+              </div>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                 {inIframe ? t.autonomous.outputPathZipHint : t.autonomous.outputPathFolderHint}
               </p>

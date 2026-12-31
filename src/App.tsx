@@ -80,7 +80,7 @@ const DEFAULT_FILTER: FilterState = {
 
 const THEME_STORAGE_KEY = 'lighttable_theme';
 const MODE_STORAGE_KEY = 'lighttable_mode';
-const CHECKS_STORAGE_KEY = 'lighttable_auto_checks_v2';
+const CHECKS_STORAGE_KEY = 'lighttable_auto_checks_v3';
 const CHECK_PARAMS_STORAGE_KEY = 'lighttable_auto_check_params';
 const ENHANCE_STORAGE_KEY = 'lighttable_enhance_options_v2';
 const BEST_PICKS_STORAGE_KEY = 'lighttable_best_picks_v2';

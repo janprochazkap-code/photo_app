@@ -1,5 +1,12 @@
 # Changelog — Lighttable
 
+## [1.0.4] — 2026-12-31
+- Přidány živé stopky (**Uběhlo**), průběžný odhad zbývajícího času (**Odhad do konce / ETA**) během exportu upravených fotek i orientační odhad délky před spuštěním.
+
+## [1.0.3] — 2026-12-31
+- Všech **8 lokálních automatických kontrol** (včetně zavřených očí/mrknutí, nízkého kontrastu a vysokého ISO) je nově výchozí **zapnutých** (`lighttable_auto_checks_v3`).
+- Upraveny GDPR a úvodní texty v UI i právním dialogu tak, aby přesně odrážely výchozí stažení modelu pro obličeje z CDN do cache prohlížeče (kontrolu lze kdykoli vypnout).
+
 ## [1.0.2] — 2026-12-31
 - Rychlejší export: výchozí volba **„Ukládat jen upravené / změněné fotky a ostatní přeskočit“** s živým počtem ukládaných a přeskočených souborů (přeskočené zůstávají zaznamenány v protokolu).
 - Nový rozsah úprav **„Jen Nejlepsi_vyber (nejrychlejší)“** a rychlé ukládání ZIP bez zbytečné rekomprese (`STORE`).

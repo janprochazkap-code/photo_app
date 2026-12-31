@@ -558,7 +558,7 @@ const cs: Translations = {
     checkSmall: 'Malé obrázky a miniatury (< 1 MP nebo strana < 600 px)',
     checkResizedDups: 'Rozpoznat zmenšené / horší kopie jako duplicity',
     facePrivacyNote:
-      'Analýza obličejů je volitelná (výchozí vypnutá). Po zapnutí běží lokálně v prohlížeči a žádné fotky se nikam neodesílají; při prvním spuštění se z externí CDN (jsDelivr / Google) stáhne model ~4 MB do cache prohlížeče.',
+      'Analýza obličejů je výchozí zapnutá a běží lokálně v prohlížeči (žádné fotky se nikam neodesílají). Při prvním spuštění se z externí CDN (jsDelivr / Google) stáhne model ~4 MB do cache prohlížeče; kontrolu můžete kdykoli vypnout.',
     faceLoadingModel: 'Načítám lokální AI model pro obličeje (~4 MB)…',
     faceScanningProgress: (done, total) => `Kontroluji obličeje a mrknutí: ${done} / ${total}`,
     faceReadySummary: (withFaces, closedCount) =>
@@ -725,7 +725,7 @@ const cs: Translations = {
   welcome: {
     kicker: 'Lokální pracovní plocha · Originály zůstávají beze změny',
     headline: 'Zkontrolujte a roztřiďte lokální složku s fotkami',
-    lead: 'Vyberte složku s kopiemi fotek a prohlížejte je na jednom místě. Zpracování fotek běží lokálně v prohlížeči – žádné soubory se nikam nenahrávají a původní snímky se nikdy nepřepisují ani nemažou. Volitelná kontrola obličejů je výchozí vypnutá.',
+    lead: 'Vyberte složku s kopiemi fotek a prohlížejte je na jednom místě. Zpracování fotek běží lokálně v prohlížeči – žádné soubory se nikam nenahrávají a původní snímky se nikdy nepřepisují ani nemažou. Všechny lokální kontroly jsou výchozí zapnuté (model pro obličeje se stahuje z CDN do cache prohlížeče).',
     chooseFolder: 'Vybrat složku',
     selectPhotos: 'Vybrat fotky',
     dropHint: 'Složku můžete také přetáhnout kamkoli do okna prohlížeče.',
@@ -1097,7 +1097,7 @@ const en: Translations = {
     checkSmall: 'Small images and thumbnails (< 1 MP or edge < 600 px)',
     checkResizedDups: 'Treat resized / lower-quality copies as duplicates',
     facePrivacyNote:
-      'Face analysis is opt-in (off by default). When enabled, it runs locally in your browser with no photo uploads; on first run ~4 MB model weights download from external CDN (jsDelivr / Google) into browser cache.',
+      'Face analysis is enabled by default and runs locally in your browser (no photos are uploaded). On first run ~4 MB model weights download from external CDN (jsDelivr / Google) into browser cache; you can disable it anytime.',
     faceLoadingModel: 'Loading local face AI model (~4 MB)…',
     faceScanningProgress: (done, total) => `Checking faces & blinks: ${done} / ${total}`,
     faceReadySummary: (withFaces, closedCount) =>
@@ -1264,7 +1264,7 @@ const en: Translations = {
   welcome: {
     kicker: 'Local browser workspace · Originals stay untouched',
     headline: 'Check and organize a local photo folder',
-    lead: 'Select a folder of photo copies to inspect them in one place. Photo processing runs locally inside your browser tab—no files are uploaded, and your original images are never overwritten or deleted. Optional face detection is off by default.',
+    lead: 'Select a folder of photo copies to inspect them in one place. Photo processing runs locally inside your browser tab—no files are uploaded, and your original images are never overwritten or deleted. All local checks are enabled by default (the face model downloads from CDN into browser cache).',
     chooseFolder: 'Choose Folder',
     selectPhotos: 'Select Photos',
     dropHint: 'Drag and drop a folder anywhere on this window to load it recursively.',
